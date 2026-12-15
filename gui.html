@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebScan</title>
+<style>
+  :root { --ink:#1d2330; --muted:#5f6b7a; --line:#e3e6ea; --bg:#f6f7f9; --accent:#1f5eff; --crit:#7a1020; --high:#c0392b; --med:#d68910; --low:#2874a6; --info:#6c757d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  .top { background:#111827; color:#fff; padding:14px 24px; display:flex; justify-content:space-between; align-items:center; }
+  .top b { font-size:18px; } .top span { opacity:.7; font-size:13px; }
+  .grid { display:grid; grid-template-columns: 400px 1fr; gap:20px; padding:20px; max-width:1500px; margin:0 auto; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px; }
+  h2 { font-size:16px; margin:0 0 12px; }
+  label.f { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
+  input[type=text], input[type=number], select { width:100%; padding:9px 10px; border:1px solid #cfd5dc; border-radius:8px; font:inherit; }
+  .row { display:flex; gap:10px; } .row > div { flex:1; }
+  .checks label { display:flex; gap:8px; align-items:center; font-size:14px; margin:4px 0; }
+  .checks small { color:var(--muted); }
+  .auth { background:#fff7e6; border:1px solid #f3d19c; border-radius:10px; padding:12px; margin-top:16px; font-size:13.5px; }
+  .auth label { display:flex; gap:8px; align-items:flex-start; }
+  button { margin-top:16px; width:100%; padding:11px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:600 15px system-ui; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--accent); border:1px solid var(--accent); margin-top:8px; padding:7px; font-size:14px; }
+  button:disabled { background:#9db4f5; cursor:default; }
+  .err { color:var(--high); font-size:13.5px; margin-top:8px; min-height:1em; }
+  .bar { height:8px; background:#e9ecef; border-radius:99px; overflow:hidden; margin:8px 0 12px; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .3s; }
+  #log { background:#0f172a; color:#d1d5db; font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace; border-radius:8px; padding:10px 12px; height:180px; overflow:auto; white-space:pre-wrap; }
+  .result { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:12px 0; }
+  .pill { padding:3px 10px; border-radius:99px; color:#fff; font-size:13px; font-weight:600; }
+  .actions a { font-size:14px; margin-right:14px; color:var(--accent); }
+  iframe { width:100%; height:calc(100vh - 330px); min-height:500px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  #history a { display:block; font-size:13px; color:var(--accent); padding:3px 0; cursor:pointer; text-decoration:none; word-break:break-all; }
+  .empty { color:var(--muted); text-align:center; padding:80px 20px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="top"><b>WebScan</b><span>v{{ version }} · scanner de sécurité web non destructif · local uniquement</span></div>
+<div class="grid">
+  <div>
+    <div class="card">
+      <h2>Nouveau scan</h2>
+      <label class="f" for="target">Site à analyser</label>
+      <input type="text" id="target" placeholder="https://monsite.fr" autocomplete="off">
+      <label class="f" for="profile">Profondeur</label>
+      <select id="profile">
+        <option value="passive">Passif : page d'accueil seule, aucun test actif</option>
+        <option value="quick">Rapide : en-têtes, TLS, cookies, CORS</option>
+        <option value="standard">Standard : + fichiers exposés, technos/CVE, ports</option>
+        <option value="full" selected>Complet : + tests XSS, SQLi, SSRF, redirection</option>
+      </select>
+      <div class="row">
+        <div><label class="f" for="rate">Requêtes / seconde</label><input type="number" id="rate" value="5" min="0.5" max="20" step="0.5"></div>
+        <div><label class="f" for="pages">Pages max</label><input type="number" id="pages" value="30" min="1" max="200"></div>
+      </div>
+      <label class="f">Outils externes (si installés)</label>
+      <div class="checks">
+        {% for name, label in [("nuclei","nuclei : modèles de vulnérabilités (10 à 60 min)"),("nmap","nmap : services et versions"),("testssl","testssl.sh : audit TLS complet"),("zap","OWASP ZAP baseline (Docker)")] %}
+        <label><input type="checkbox" class="tool" value="{{ name }}" {% if not tools[name] %}disabled{% elif name != 'zap' %}checked{% endif %}> {{ label }} {% if not tools[name] %}<small>(non installé)</small>{% endif %}</label>
+        {% endfor %}
+        {% if not (tools.nuclei and tools.nmap and tools.testssl and tools.zap) %}
+        <button type="button" id="install" class="secondary">Installer les outils manquants</button>
+        <small style="display:block;margin:4px 0 8px">ZAP (et testssl sous Windows sans Git Bash) nécessite Docker Desktop démarré.</small>
+        {% endif %}
+        <label><input type="checkbox" id="offline"> Hors ligne (ne pas interroger OSV.dev ni la NVD)</label>
+        <label><input type="checkbox" id="pdf"> Générer aussi un PDF (WeasyPrint)</label>
+      </div>
+      <label class="f" for="callback">URL de rappel SSRF hors bande (facultatif)</label>
+      <input type="text" id="callback" placeholder="https://xxxx.oast.fun ou webhook.site/…" autocomplete="off">
+      <div class="auth">
+        <label><input type="checkbox" id="authorized"> <span>J'atteste être propriétaire de ce site ou disposer d'une autorisation écrite pour le tester. Je comprends qu'un scan non autorisé est illégal.</span></label>
+        <label class="f" for="confirm">Retapez le nom d'hôte pour confirmer</label>
+        <input type="text" id="confirm" placeholder="monsite.fr" autocomplete="off">
+        <label class="f" for="name">Votre nom (figurera dans le rapport)</label>
+        <input type="text" id="name" autocomplete="off">
+      </div>
+      <button id="go">Lancer le scan</button>
+      <div class="err" id="err"></div>
+    </div>
+    <div class="card" style="margin-top:20px">
+      <h2>Rapports précédents</h2>
+      <div id="history"><span style="color:var(--muted);font-size:13px">Aucun</span></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2 id="status">Prêt</h2>
+    <div class="bar"><i id="bar"></i></div>
+    <div id="log"></div>
+    <div class="result" id="result"></div>
+    <div class="actions" id="actions"></div>
+    <div id="viewer"><div class="empty">Le rapport s'affichera ici à la fin du scan.</div></div>
+  </div>
+</div>
+<script>
+const TOKEN = {{ token|tojson }};
+const COLORS = {critical:'var(--crit)', high:'var(--high)', medium:'var(--med)', low:'var(--low)', info:'var(--info)'};
+const LABELS = {critical:'Critiques', high:'Élevées', medium:'Moyennes', low:'Faibles', info:'Info'};
+const $ = id => document.getElementById(id);
+
+$('target').addEventListener('input', () => {
+  try { const u = new URL($('target').value.includes('://') ? $('target').value : 'https://' + $('target').value);
+        $('confirm').placeholder = u.hostname; } catch (e) {}
+});
+
+function show(name) {
+  $('viewer').innerHTML = '<iframe src="/reports/' + encodeURIComponent(name) + '"></iframe>';
+  $('actions').innerHTML = '<a href="/reports/' + encodeURIComponent(name) + '" target="_blank">Ouvrir dans un onglet (Imprimer → PDF)</a>'
+    + '<a href="/reports/' + encodeURIComponent(name) + '?download=1">Télécharger le HTML</a>'
+    + '<a href="/reports/' + encodeURIComponent(name.replace(/\.html$/, '.json')) + '?download=1">Télécharger le JSON</a>';
+}
+
+async function history() {
+  const list = await (await fetch('/reports')).json();
+  if (!list.length) return;
+  $('history').innerHTML = '';
+  list.forEach(r => { const a = document.createElement('a'); a.textContent = r.date + ' · ' + r.name.replace(/^webscan_/, '').replace(/_\d{8}T\d+\.html$/, '');
+                      a.onclick = () => { $('status').textContent = r.name; $('result').innerHTML = ''; show(r.name); }; $('history').appendChild(a); });
+}
+
+$('go').onclick = async () => {
+  $('err').textContent = '';
+  const body = { target: $('target').value, profile: $('profile').value, rate: +$('rate').value, max_pages: +$('pages').value,
+    tools: [...document.querySelectorAll('.tool:checked')].map(c => c.value), offline: $('offline').checked, pdf: $('pdf').checked,
+    ssrf_callback: $('callback').value, authorized: $('authorized').checked, confirm_host: $('confirm').value, name: $('name').value };
+  const res = await fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WebScan-Token': TOKEN }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) { $('err').textContent = data.error || 'Erreur'; return; }
+  $('go').disabled = true; $('log').textContent = ''; $('result').innerHTML = ''; $('actions').innerHTML = '';
+  $('viewer').innerHTML = '<div class="empty">Scan en cours…</div>'; $('status').textContent = 'Scan de ' + body.target;
+  let since = 0;
+  const poll = async () => {
+    const s = await (await fetch('/api/scan/' + data.id + '?since=' + since)).json();
+    since = s.next; $('bar').style.width = s.progress + '%';
+    if (s.log.length) { $('log').textContent += s.log.join('\n') + '\n'; $('log').scrollTop = 1e9; }
+    if (s.status === 'running') return setTimeout(poll, 1000);
+    $('go').disabled = false;
+    if (s.status === 'done') {
+      $('status').textContent = 'Terminé : note ' + s.result.grade + ' (' + s.result.score + '/100)';
+      $('result').innerHTML = Object.entries(s.result.counts).map(([k, v]) => '<span class="pill" style="background:' + COLORS[k] + '">' + v + ' ' + LABELS[k] + '</span>').join('');
+      show(s.files.html);
+      if (s.files.pdf) $('actions').innerHTML += '<a href="/reports/' + encodeURIComponent(s.files.pdf) + '?download=1">Télécharger le PDF</a>';
+      if (s.pdf_error) $('err').textContent = s.pdf_error;
+      history();
+    } else { $('status').textContent = 'Échec du scan'; }
+  };
+  poll();
+};
+if ($('install')) $('install').onclick = async () => {
+  $('install').disabled = true; $('go').disabled = true;
+  $('status').textContent = 'Installation des outils…'; $('log').textContent = ''; $('bar').style.width = '30%';
+  const res = await fetch('/api/install-tools', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WebScan-Token': TOKEN }, body: '{}' });
+  const data = await res.json(); let since = 0;
+  const poll = async () => {
+    const s = await (await fetch('/api/scan/' + data.id + '?since=' + since)).json();
+    since = s.next;
+    if (s.log.length) { $('log').textContent += s.log.join('\n') + '\n'; $('log').scrollTop = 1e9; }
+    if (s.status === 'running') return setTimeout(poll, 1500);
+    $('bar').style.width = '100%'; $('status').textContent = 'Installation terminée : rechargement…';
+    setTimeout(() => location.reload(), 2500);
+  };
+  poll();
+};
+history();
+</script>
+</body>
+</html>

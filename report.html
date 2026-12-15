@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rapport WebScan – {{ r.host }}</title>
+<style>
+  :root { --crit:#7a1020; --high:#c0392b; --med:#d68910; --low:#2874a6; --info:#6c757d; --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#5f6b7a; --line:#e3e6ea; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { display:flex; justify-content:space-between; gap:24px; align-items:flex-start; flex-wrap:wrap; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 40px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  .muted { color: var(--muted); }
+  .grade { width:96px; height:96px; border-radius:16px; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; font-weight:700; }
+  .grade b { font-size: 42px; line-height:1; } .grade span { font-size:12px; opacity:.9; }
+  .g-A,.g-B { background:#1e8449; } .g-C { background:#d68910; } .g-D,.g-E { background:#c0392b; } .g-F { background:#7a1020; }
+  .tiles { display:grid; grid-template-columns: repeat(5, 1fr); gap:12px; margin-top:24px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .tile b { display:block; font-size:26px; } .tile span { font-size:13px; color:var(--muted); }
+  .tile.critical { border-top:4px solid var(--crit); } .tile.high { border-top:4px solid var(--high); }
+  .tile.medium { border-top:4px solid var(--med); } .tile.low { border-top:4px solid var(--low); } .tile.info { border-top:4px solid var(--info); }
+  table.meta { border-collapse: collapse; width:100%; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  table.meta td { padding:8px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+  table.meta td:first-child { width: 230px; color: var(--muted); }
+  .summary-table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); }
+  .summary-table th, .summary-table td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); font-size:14px; }
+  .summary-table a { color: inherit; }
+  .badge { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:600; color:#fff; white-space:nowrap; }
+  .b-critical { background:var(--crit); } .b-high { background:var(--high); } .b-medium { background:var(--med); } .b-low { background:var(--low); } .b-info { background:var(--info); }
+  .finding { background:var(--card); border:1px solid var(--line); border-left:5px solid var(--info); border-radius:10px; padding:16px 18px; margin:12px 0; page-break-inside: avoid; }
+  .finding.critical { border-left-color:var(--crit); } .finding.high { border-left-color:var(--high); } .finding.medium { border-left-color:var(--med); } .finding.low { border-left-color:var(--low); }
+  .finding h3 { margin:0 0 6px; font-size:16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .finding .label { font-weight:600; font-size:13px; color:var(--muted); margin-top:10px; }
+  .finding p { margin: 2px 0; }
+  table.details { width:100%; border-collapse:collapse; font-size:13px; margin-top:4px; }
+  table.details th, table.details td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  table.details th { background:#f1f3f5; font-weight:600; }
+  .where { background:#eef3ff; border-radius:8px; padding:6px 10px; margin:6px 0; font-size:13.5px; word-break:break-all; }
+  .attack { background:#fdecea; border-radius:8px; padding:8px 12px; margin-top:4px; }
+  ul.tips { margin:4px 0 0; padding-left:20px; } ul.tips li { margin:3px 0; }
+  code { background:#f1f3f5; border-radius:4px; padding:1px 5px; font-size:12.5px; word-break:break-all; }
+  .fix { white-space: pre-line; background:#eef7f0; border-radius:8px; padding:8px 12px; margin-top:4px; }
+  pre { background:#f1f3f5; border-radius:8px; padding:10px 12px; white-space:pre-wrap; word-break:break-all; font-size:12.5px; margin:4px 0 0; }
+  .refs a { font-size:13px; word-break:break-all; display:block; }
+  .src { font-size:12px; color:var(--muted); font-weight:400; }
+  .filters { margin: 8px 0 0; display:flex; gap:8px; flex-wrap:wrap; }
+  .filters label { font-size:13px; background:var(--card); border:1px solid var(--line); border-radius:999px; padding:3px 10px; cursor:pointer; }
+  .notice { font-size:13px; color:var(--muted); margin-top:40px; border-top:1px solid var(--line); padding-top:12px; }
+  @media print { body { background:#fff; } .filters { display:none; } .wrap { padding:0; } h2 { page-break-after: avoid; } }
+  @media (max-width: 700px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>Rapport de sécurité web</h1>
+    <div style="font-size:18px">{{ r.target }}</div>
+    <div class="muted">Scan du {{ r.started[:16].replace('T', ' à ') }} UTC · profil « {{ r.profile }} » · {{ r.duration_s }} s · {{ r.requests }} requêtes · WebScan {{ r.version }}</div>
+  </div>
+  <div class="grade g-{{ r.grade }}"><b>{{ r.grade }}</b><span>{{ r.score }}/100</span></div>
+</header>
+
+<div class="tiles">
+  {% for s in severities %}<div class="tile {{ s }}"><b>{{ r.counts[s] }}</b><span>{{ labels[s] }}</span></div>{% endfor %}
+</div>
+
+<h2>Synthèse</h2>
+{% set actionable = r.findings | rejectattr('severity', 'equalto', 'info') | list %}
+{% if actionable %}
+<p>{{ actionable | length }} problème(s) à corriger. Traitez d'abord les sévérités critiques et élevées.</p>
+<table class="summary-table">
+  <tr><th>Sévérité</th><th>Problème</th><th>Où</th></tr>
+  {% for f in actionable %}
+  <tr><td><span class="badge b-{{ f.severity }}">{{ labels[f.severity] }}</span></td><td><a href="#f{{ loop.index }}">{{ f.title }}</a><br><span class="muted" style="font-size:12px">{{ f.category }}</span></td><td class="muted" style="font-size:12.5px; word-break:break-all">{{ f.location[:140] }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>Aucun problème notable détecté par les vérifications effectuées. Cela ne garantit pas l'absence de vulnérabilités.</p>
+{% endif %}
+
+<h2>Détail des résultats</h2>
+<div class="filters">
+  {% for s in severities %}<label><input type="checkbox" checked data-sev="{{ s }}"> {{ labels[s] }}</label>{% endfor %}
+</div>
+{% set ns = namespace(i=0) %}
+{% for cat, items in by_cat.items() %}
+  <h2 style="font-size:16px">{{ cat }}</h2>
+  {% for f in items %}
+  {% if f.severity != 'info' %}{% set ns.i = ns.i + 1 %}{% endif %}
+  <div class="finding {{ f.severity }}" data-sev="{{ f.severity }}" {% if f.severity != 'info' %}id="f{{ (actionable.index(f)) + 1 }}"{% endif %}>
+    <h3><span class="badge b-{{ f.severity }}">{{ labels[f.severity] }}</span> {{ f.title }} <span class="src">{{ f.source }} · {{ f.id }}</span></h3>
+    {% if f.location %}<div class="where"><b>📍 Où :</b> {{ f.location }}</div>{% endif %}
+    <p>{{ f.description }}</p>
+    {% if f.attack and f.severity != 'info' %}<div class="label">Comment un attaquant peut en profiter</div><div class="attack">{{ f.attack }}</div>{% endif %}
+    {% if f.details %}<div class="label">Détail</div>
+    <table class="details"><tr>{% for k in f.details[0].keys() %}<th>{{ k }}</th>{% endfor %}</tr>
+    {% for row in f.details %}<tr>{% for k, v in row.items() %}<td>{% if v is string and v.startswith('CVE-') %}<a href="https://nvd.nist.gov/vuln/detail/{{ v }}" target="_blank" rel="noopener">{{ v }}</a>{% elif k == 'Sévérité' and v in labels %}<span class="badge b-{{ v }}">{{ labels[v] }}</span>{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+    </table>{% endif %}
+    {% if f.evidence %}<div class="label">Preuve</div><pre>{{ f.evidence }}</pre>{% endif %}
+    {% if f.remediation %}<div class="label">Correction recommandée</div><div class="fix">{{ f.remediation }}</div>{% endif %}
+    {% if f.tips %}<div class="label">Astuces pour corriger</div><ul class="tips">{% for t in f.tips %}<li>{% if ':' in t and (t.startswith('nginx') or t.startswith('Apache') or t.startswith('PHP') or t.startswith('Python') or t.startswith('Express') or t.startswith('Django')) %}<b>{{ t.split(':', 1)[0] }} :</b> <code>{{ t.split(':', 1)[1].strip() }}</code>{% else %}{{ t }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+    {% if f.references %}<div class="label">Références</div><div class="refs">{% for ref in f.references %}<a href="{{ ref }}" target="_blank" rel="noopener">{{ ref }}</a>{% endfor %}</div>{% endif %}
+  </div>
+  {% endfor %}
+{% endfor %}
+
+<h2>Périmètre et méthode</h2>
+<table class="meta">
+  <tr><td>Cible</td><td>{{ r.target }}</td></tr>
+  <tr><td>Autorisation</td><td>Confirmée par « {{ r.authorization.name or 'non renseigné' }} » le {{ r.authorization.timestamp }}{% if r.authorization.note %} ({{ r.authorization.note }}){% endif %}</td></tr>
+  <tr><td>Modules exécutés</td><td>{{ r.modules | join(', ') }}</td></tr>
+  <tr><td>Outils externes</td><td>{% if r.tools %}{% for t in r.tools %}{{ t.tool }} : {{ t.status }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}aucun{% endif %}</td></tr>
+  <tr><td>Technologies détectées</td><td>{% for t in r.technologies %}{{ t.name }} {{ t.version }}{% if not loop.last %}, {% endif %}{% else %}aucune{% endfor %}</td></tr>
+  <tr><td>Pages explorées</td><td>{{ r.pages | length }}</td></tr>
+  {% if r.errors %}<tr><td>Erreurs pendant le scan</td><td>{% for e in r.errors %}{{ e }}<br>{% endfor %}</td></tr>{% endif %}
+</table>
+<p class="notice">Ce rapport est produit par des tests automatisés et non destructifs (requêtes GET, aucun envoi de formulaire POST, aucune exploitation). Il peut contenir des faux positifs et ne remplace pas un test d'intrusion manuel. Les indicateurs d'injection signalent des comportements suspects qu'il faut confirmer manuellement.</p>
+</div>
+<script>
+document.querySelectorAll('.filters input').forEach(cb => cb.addEventListener('change', () => {
+  document.querySelectorAll('.finding[data-sev="' + cb.dataset.sev + '"]').forEach(el => el.style.display = cb.checked ? '' : 'none');
+}));
+</script>
+</body>
+</html>
