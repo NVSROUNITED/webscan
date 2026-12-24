@@ -65,7 +65,8 @@ def start_scan():
                               max_pages=min(int(data.get("max_pages", 30)), 200),
                               tools=[t for t in data.get("tools", []) if t in external.TOOLS],
                               options={"offline": bool(data.get("offline")),
-                                       "ssrf_callback": (data.get("ssrf_callback") or "").strip()[:300]},
+                                       "ssrf_callback": (data.get("ssrf_callback") or "").strip()[:300],
+                                       "aggressive": bool(data.get("aggressive"))},
                               log=log, progress=progress)
             job["files"] = write_reports(result, REPORT_DIR, formats=("html", "json", "pdf") if data.get("pdf") else ("html", "json"))
             job["result"] = {k: result[k] for k in ("grade", "score", "counts")}

@@ -7,11 +7,20 @@ from __future__ import annotations
 
 import re
 import secrets
-from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
 from ..models import Finding
 
 CAT = "Injections (indicateurs)"
+
+# Analyse statique DOM XSS : une source contrôlée par l'utilisateur qui atteint un sink dangereux.
+DOM_SOURCES = re.compile(
+    r"location\.(?:hash|search|href|pathname)|document\.(?:URL|documentURI|baseURI|referrer|cookie)"
+    r"|window\.name|location(?!\.)|\.referrer")
+DOM_SINKS = re.compile(
+    r"\.innerHTML\s*=|\.outerHTML\s*=|document\.write(?:ln)?\s*\(|\.insertAdjacentHTML\s*\("
+    r"|\beval\s*\(|new\s+Function\s*\(|\.setAttribute\s*\(\s*['\"]on|jQuery\s*\(|\$\s*\(|\.html\s*\("
+    r"|\.outerHTML|\.setInnerHTML|\.srcdoc\s*=")
 
 SQL_ERRORS = [
     r"you have an error in your sql syntax", r"warning: mysql", r"mysqli?_fetch", r"unclosed quotation mark after the character string",
@@ -61,6 +70,59 @@ def _targets(ctx, limit: int) -> list[tuple[str, str]]:
 
 def form_has_password(form) -> bool:
     return any(i["type"] == "password" for i in form["inputs"])
+
+
+def _dom_xss(ctx) -> list[Finding]:
+    """Indicateurs de DOM XSS par analyse statique : une source (location, referrer, cookie…) qui
+    alimente un sink dangereux (innerHTML, document.write, eval…) dans le JavaScript du même hôte."""
+    out: list[Finding] = []
+    hits: list[str] = []
+    scanned: set[str] = set()
+
+    def inspect(where: str, code: str) -> None:
+        if DOM_SOURCES.search(code) and DOM_SINKS.search(code):
+            # On rapproche source et sink : on garde quelques lignes contenant un sink proche d'une source.
+            for m in DOM_SINKS.finditer(code):
+                window = code[max(0, m.start() - 200): m.end() + 60]
+                if DOM_SOURCES.search(window):
+                    line = window.strip().splitlines()[-1] if window.strip().splitlines() else window.strip()
+                    hits.append(f"{where} : …{line.strip()[:160]}")
+                    if len(hits) >= 20:
+                        return
+
+    for resp in ([ctx.home] if ctx.home is not None else []) + list(ctx.pages.values()):
+        ct = resp.headers.get("Content-Type", "")
+        if "html" in ct:
+            # Scripts inline.
+            for m in re.finditer(r"<script\b[^>]*>(.*?)</script>", resp.text, re.S | re.I):
+                inspect(resp.url + " (script inline)", m.group(1))
+        parsed = getattr(resp, "webscan_parsed", None)
+        if not parsed:
+            continue
+        for src in parsed.scripts:
+            full = urljoin(resp.url, src)
+            if not full.endswith(".js") or full in scanned or not ctx.client.in_scope(full):
+                continue
+            scanned.add(full)
+            if len(scanned) > 25:
+                break
+            try:
+                js = ctx.client.get(full)
+            except Exception:
+                continue
+            inspect(full, js.text)
+
+    if hits:
+        out.append(Finding("INJ-DOMXSS", "Indice de XSS DOM (source utilisateur vers sink dangereux)", "medium", CAT,
+                           "Du JavaScript du site écrit une donnée issue de l'URL, du referer ou des cookies directement "
+                           "dans la page (innerHTML, document.write, eval…). Si cette donnée n'est pas assainie, un "
+                           "attaquant peut exécuter du script via un lien piégé, sans que le serveur voie la charge (XSS DOM).",
+                           "Ne jamais injecter de donnée non fiable dans le HTML : utiliser textContent, "
+                           "element.setAttribute avec des valeurs validées, ou une bibliothèque d'assainissement "
+                           "(DOMPurify). Éviter eval/new Function/document.write.",
+                           evidence="\n".join(hits[:15]),
+                           references=["https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html"]))
+    return out
 
 
 def run(ctx) -> list[Finding]:
@@ -125,7 +187,12 @@ def run(ctx) -> list[Finding]:
                                        evidence=f"{param}={payload}\nHTTP {r.status_code} → {dest}", url=r.url,
                                        references=["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]))
                     break
+
+    out.extend(_dom_xss(ctx))
+
     out.append(Finding("INJ-SUMMARY", "Couverture des tests d'injection", "info", CAT,
-                       f"{len(targets)} paramètre(s) testé(s) en GET (XSS réfléchi, erreurs SQL, redirection ouverte). Les formulaires POST et les tests en aveugle ne sont pas couverts : utilisez ZAP ou nuclei pour aller plus loin.",
+                       f"{len(targets)} paramètre(s) testé(s) en GET (XSS réfléchi, erreurs SQL, redirection ouverte) "
+                       "+ analyse statique DOM XSS du JavaScript. Les formulaires POST et les tests en aveugle ne sont pas "
+                       "couverts par défaut : utilisez le profil pentest/--aggressive, ZAP ou nuclei pour aller plus loin.",
                        evidence="\n".join(f"{urlparse(u).path} ?{p}" for u, p in targets[:30])))
     return out

@@ -32,6 +32,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--header", action="append", default=[], help="En-tête supplémentaire, ex. 'Cookie: session=...' (répétable)")
     s.add_argument("--offline", action="store_true", help="Ne pas interroger OSV.dev ni la NVD pour les CVE")
     s.add_argument("--nuclei-info", action="store_true", help="Inclure les modèles nuclei de sévérité info (beaucoup plus long)")
+    s.add_argument("--nuclei-tags", default="", help="Limiter nuclei à certaines familles, ex. cve,exposures,misconfig")
+    s.add_argument("--nuclei-severity", default="", help="Sévérités nuclei à inclure, ex. high,critical (défaut : low..critical)")
+    s.add_argument("--nuclei-templates", default="", help="Dossier de modèles nuclei personnalisés à ajouter")
+    s.add_argument("--nuclei-update", action="store_true", help="Mettre à jour les modèles nuclei avant le scan (CVE récentes)")
+    s.add_argument("--aggressive", action="store_true",
+                   help="Active les tests intrusifs non destructifs (SQLi aveugle booléenne/temporelle, injection de commande, sonde IDOR). À n'utiliser que sur vos cibles autorisées.")
+    s.add_argument("--sql-delay", type=int, default=4, help="Délai (s) des tests SQLi temporels en mode agressif (défaut : 4)")
     s.add_argument("--tool-timeout", type=int, default=3600, help="Durée maximale par outil externe en secondes (défaut : 3600)")
     s.add_argument("--ssrf-callback", default="", help="URL de rappel hors bande pour les SSRF aveugles (interactsh, Burp Collaborator…)")
     s.add_argument("--format", default="html,json", help="Formats : html,json,pdf (défaut : html,json)")
@@ -84,7 +91,10 @@ def cmd_scan(args) -> int:
     result = run_scan(args.target, auth, profile=args.profile, rate=args.rate, max_pages=args.max_pages, tools=tools,
                       options={"offline": args.offline, "max_requests": args.max_requests, "headers": headers,
                                "ssrf_callback": args.ssrf_callback, "nuclei_info": args.nuclei_info,
-                               "tool_timeout": args.tool_timeout})
+                               "tool_timeout": args.tool_timeout, "aggressive": args.aggressive,
+                               "sql_delay": args.sql_delay, "nuclei_tags": args.nuclei_tags,
+                               "nuclei_severity": args.nuclei_severity, "nuclei_templates": args.nuclei_templates,
+                               "nuclei_update": args.nuclei_update})
     files = write_reports(result, args.output, formats=[f.strip() for f in args.format.split(",")])
     c = result["counts"]
     print(f"\nNote : {result['grade']} ({result['score']}/100)  critiques {c['critical']} · élevées {c['high']} · "

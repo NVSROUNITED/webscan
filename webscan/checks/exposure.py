@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import uuid
 
+from ..http import read_tolerant
 from ..models import Finding
 
 CAT = "Fichiers exposés"
@@ -83,7 +84,7 @@ def run(ctx) -> list[Finding]:
         url = base + path
         try:
             r = ctx.client.get(url, allow_redirects=False, stream=True)
-            body = r.raw.read(65536, decode_content=True) if r.status_code == 200 else b""
+            body = read_tolerant(r, 65536) if r.status_code == 200 else b""
             r.close()
         except Exception:
             continue

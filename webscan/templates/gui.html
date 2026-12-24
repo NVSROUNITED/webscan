@@ -50,6 +50,7 @@
         <option value="quick">Rapide : en-têtes, TLS, cookies, CORS</option>
         <option value="standard">Standard : + fichiers exposés, technos/CVE, ports</option>
         <option value="full" selected>Complet : + tests XSS, SQLi, SSRF, redirection</option>
+        <option value="pentest">Pentest : + CSRF, LFI, API/GraphQL, désérialisation, JWT, IDOR</option>
       </select>
       <div class="row">
         <div><label class="f" for="rate">Requêtes / seconde</label><input type="number" id="rate" value="5" min="0.5" max="20" step="0.5"></div>
@@ -66,6 +67,7 @@
         {% endif %}
         <label><input type="checkbox" id="offline"> Hors ligne (ne pas interroger OSV.dev ni la NVD)</label>
         <label><input type="checkbox" id="pdf"> Générer aussi un PDF (WeasyPrint)</label>
+        <label><input type="checkbox" id="aggressive"> <span>Mode agressif (profil pentest) : tests intrusifs non destructifs — SQLi aveugle, injection de commande, sonde IDOR. Plus bruyant ; cibles autorisées uniquement.</span></label>
       </div>
       <label class="f" for="callback">URL de rappel SSRF hors bande (facultatif)</label>
       <input type="text" id="callback" placeholder="https://xxxx.oast.fun ou webhook.site/…" autocomplete="off">
@@ -123,7 +125,8 @@ $('go').onclick = async () => {
   $('err').textContent = '';
   const body = { target: $('target').value, profile: $('profile').value, rate: +$('rate').value, max_pages: +$('pages').value,
     tools: [...document.querySelectorAll('.tool:checked')].map(c => c.value), offline: $('offline').checked, pdf: $('pdf').checked,
-    ssrf_callback: $('callback').value, authorized: $('authorized').checked, confirm_host: $('confirm').value, name: $('name').value };
+    ssrf_callback: $('callback').value, aggressive: $('aggressive').checked,
+    authorized: $('authorized').checked, confirm_host: $('confirm').value, name: $('name').value };
   const res = await fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WebScan-Token': TOKEN }, body: JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) { $('err').textContent = data.error || 'Erreur'; return; }

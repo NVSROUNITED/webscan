@@ -5,9 +5,18 @@ from urllib.parse import urlparse, parse_qs
 
 PAGES = {
  "/": '<html><head><meta name="generator" content="WordPress 5.8"><script src="/js/jquery-1.12.4.min.js"></script>'
-      '<script src="http://cdn.example/x.js"></script></head><body><a href="/search?q=test">search</a> <a href="/item?id=1">item</a>'
-      ' <a href="/go?next=/home">go</a> <a href="/preview?url=/robots.txt">preview</a> <a href="/logout">logout</a>'
-      '<form action="/login" method="get"><input name="user"><input type="password" name="pw"></form></body></html>',
+      '<script src="http://cdn.example/x.js"></script>'
+      '<script>var api_key="AKIAIOSFODNN7EXAMPLE"; document.write(location.hash);'
+      'var token="eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJ1c2VyIjoiYm9iIiwicm9sZSI6InVzZXIifQ.";</script></head>'
+      '<body><a href="/search?q=test">search</a> <a href="/item?id=1">item</a>'
+      ' <a href="/go?next=/home">go</a> <a href="/preview?url=/robots.txt">preview</a>'
+      ' <a href="/download?file=readme.txt">doc</a> <a href="/ping?host=127.0.0.1">ping</a> <a href="/logout">logout</a>'
+      '<form action="/login" method="get"><input name="user"><input type="password" name="pw"></form>'
+      '<form action="/transfer" method="post"><input name="to"><input name="amount"><button type="submit">Envoyer</button></form>'
+      '<form action="/profile" method="post"><input type="hidden" name="__VIEWSTATE" value="/wEPDwUKLTE2MjYwODAwMWRk">'
+      '<input name="bio"></form>'
+      '<span style="display:none">rO0ABXNyABFqYXZhLnV0aWwuSGFzaE1hcAAAAAAAAAAA</span>'
+      '<div data-state=\'O:4:"User":1:{s:4:"name";s:3:"bob";}\'></div></body></html>',
 }
 class H(BaseHTTPRequestHandler):
     server_version = "Apache/2.4.29 (Ubuntu) OpenSSL/1.1.1"
@@ -20,7 +29,9 @@ class H(BaseHTTPRequestHandler):
         o = self.headers.get("Origin")
         if o: self.send_header("Access-Control-Allow-Origin", o); self.send_header("Access-Control-Allow-Credentials", "true")
         for k, v in extra: self.send_header(k, v)
-        self.end_headers(); self.wfile.write(body.encode())
+        data = body.encode()
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers(); self.wfile.write(data)
     def do_OPTIONS(self): self.send(200, "", extra=[("Allow", "GET, POST, PUT, DELETE, TRACE")])
     def do_GET(self):
         u = urlparse(self.path); q = parse_qs(u.query)
@@ -37,6 +48,24 @@ class H(BaseHTTPRequestHandler):
                 data = f"erreur : {e.__class__.__name__}"
             return self.send(200, f"<html><pre>{data}</pre></html>")
         if u.path == "/go": return self.send(302, "", extra=[("Location", q.get('next',['/'])[0])])
+        if u.path == "/download":  # LFI : lit le fichier demandé par chemin (pas une URL : file:// ignoré)
+            f = q.get("file", [""])[0]
+            if "passwd" in f and not f.lower().startswith(("file:", "http:", "https:")):
+                return self.send(200, "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n", "text/plain")
+            return self.send(200, f"<html><body>contenu de {f}</body></html>")
+        if u.path == "/graphql":  # introspection GraphQL activée
+            if "__schema" in q.get("query", [""])[0]:
+                return self.send(200, '{"data":{"__schema":{"queryType":{"name":"Query"},"types":[{"name":"User","kind":"OBJECT"}]}}}', "application/json")
+            return self.send(400, '{"errors":[{"message":"no query"}]}', "application/json")
+        if u.path == "/swagger.json":
+            return self.send(200, '{"swagger":"2.0","info":{"title":"Lab API"},"paths":{"/users":{}}}', "application/json")
+        if u.path == "/actuator/env":
+            return self.send(200, '{"activeProfiles":[],"propertySources":[{"name":"systemEnvironment","properties":{"DB_PASSWORD":{"value":"hunter2"}}}]}', "application/json")
+        if u.path == "/ping":  # injection de commande simulée : la sortie de `id` fuite via métacaractères shell
+            host = q.get("host", [""])[0]
+            if any(c in host for c in ";|&`$") and "id" in host:
+                return self.send(200, f"<html><pre>PING {host}\nuid=33(www-data) gid=33(www-data) groups=33(www-data)\n</pre></html>")
+            return self.send(200, f"<html><pre>PING {host} : 64 bytes</pre></html>")
         if u.path == "/.env": return self.send(200, "APP_KEY=secret\nDB_PASSWORD=hunter2\n", "text/plain")
         if u.path == "/.git/HEAD": return self.send(200, "ref: refs/heads/main\n", "text/plain")
         if u.path == "/uploads/": return self.send(200, "<html><title>Index of /uploads</title></html>")
