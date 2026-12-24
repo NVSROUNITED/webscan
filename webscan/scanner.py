@@ -7,7 +7,8 @@ import traceback
 from urllib.parse import urlparse
 
 from . import __version__, external
-from .checks import cookies, cors, exposure, fingerprint, headers, injection, misc, ports, server, ssrf, tls
+from .checks import (access, aggressive, api, auth, cookies, cors, csrf, deserialize, exposure, fingerprint,
+                     headers, injection, misc, ports, server, ssrf, tls, traversal)
 from .context import ScanContext
 from .crawler import crawl, parse_html
 from .http import BudgetExceeded, ScanClient
@@ -20,14 +21,23 @@ PROFILES = {
     "quick": ["headers", "tls", "cookies", "cors", "server"],
     "standard": ["headers", "tls", "cookies", "cors", "server", "exposure", "fingerprint", "ports", "misc"],
     "full": ["headers", "tls", "cookies", "cors", "server", "exposure", "fingerprint", "ports", "misc", "injection", "ssrf"],
+    # Pentest : tout « full » + modules orientés web applicatif (CSRF, traversée, API, désérialisation,
+    # authentification/JWT, IDOR). Le module « aggressive » ne s'exécute qu'avec l'option --aggressive.
+    "pentest": ["headers", "tls", "cookies", "cors", "server", "exposure", "fingerprint", "ports", "misc",
+                "injection", "ssrf", "csrf", "traversal", "api", "deserialize", "auth", "access", "aggressive"],
 }
 MODULES = {"headers": headers, "tls": tls, "cookies": cookies, "cors": cors, "exposure": exposure,
            "fingerprint": fingerprint, "ports": ports, "misc": misc, "injection": injection,
-           "server": server, "ssrf": ssrf}
+           "server": server, "ssrf": ssrf, "csrf": csrf, "traversal": traversal, "api": api,
+           "deserialize": deserialize, "auth": auth, "access": access, "aggressive": aggressive}
 MODULE_LABELS = {"headers": "En-têtes de sécurité", "tls": "TLS / certificat", "cookies": "Cookies", "cors": "CORS",
                  "exposure": "Fichiers exposés", "fingerprint": "Technologies et CVE", "ports": "Ports",
                  "misc": "Configuration", "injection": "Injections (XSS, SQLi, redirection)",
-                 "server": "Serveur web et version (CVE)", "ssrf": "SSRF"}
+                 "server": "Serveur web et version (CVE)", "ssrf": "SSRF",
+                 "csrf": "CSRF", "traversal": "Traversée de répertoire / LFI",
+                 "api": "API (Swagger, GraphQL, Actuator)", "deserialize": "Désérialisation / secrets",
+                 "auth": "Authentification / session (JWT)", "access": "Contrôle d'accès (IDOR)",
+                 "aggressive": "Injections avancées (agressif)"}
 
 
 def normalize_target(target: str) -> str:
