@@ -2,13 +2,14 @@
 
 Relève la bannière (version) des services, puis vérifie des faiblesses de configuration courantes et
 non destructives :
-  - SSH    : protocole SSH-1 obsolète, version d'OpenSSH ancienne, algorithmes faibles (si paramiko est installé).
+  - SSH    : protocole SSH-1 obsolète, version d'OpenSSH ancienne, algorithmes faibles réellement proposés
+             par le serveur (lecture directe de son message KEXINIT, sans aucune dépendance externe).
   - Telnet : service en clair exposé (à proscrire).
   - FTP    : connexion anonyme autorisée, bannière sans TLS.
 
 Lectures seules : aucune commande d'écriture, aucun test de mot de passe par force brute. La connexion
 anonyme FTP est une simple tentative de session fermée immédiatement, sur une cible autorisée.
-paramiko et le module ftplib sont facultatifs ; en leur absence le contrôle se limite à la bannière.
+Le module ftplib est facultatif ; en son absence le contrôle FTP se limite à la bannière.
 """
 from __future__ import annotations
 
@@ -86,42 +87,115 @@ def _check_ssh(host: str, port: int, banner: str, out: list[Finding], timeout: f
     _check_ssh_algorithms(host, port, out, timeout, loc)
 
 
-def _check_ssh_algorithms(host: str, port: int, out: list[Finding], timeout: float, loc: str) -> None:
+WEAK_KEX = {"diffie-hellman-group1-sha1", "diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1",
+            "gss-group1-sha1-", "gss-group14-sha1-", "rsa1024-sha1"}
+WEAK_CIPHERS = {"3des-cbc", "des-cbc", "arcfour", "arcfour128", "arcfour256", "blowfish-cbc", "cast128-cbc",
+                "aes128-cbc", "aes192-cbc", "aes256-cbc", "rijndael-cbc@lysator.liu.se"}
+WEAK_MACS = {"hmac-md5", "hmac-md5-96", "hmac-sha1", "hmac-sha1-96", "hmac-md5-etm@openssh.com",
+             "hmac-sha1-etm@openssh.com", "umac-64@openssh.com", "none"}
+
+
+def _server_kexinit(host: str, port: int, timeout: float) -> dict | None:
+    """Lit le message KEXINIT envoyé par le serveur SSH et renvoie ses listes d'algorithmes.
+
+    On lit ce que le SERVEUR propose réellement (pas ce que notre client supporterait), par un simple
+    échange de bannière suivi de la lecture du premier paquet SSH, sans chiffrement et sans dépendance.
+    """
     try:
-        import paramiko  # facultatif
-    except Exception:
-        return
-    weak = {"diffie-hellman-group1-sha1", "diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1"}
-    weak_ciphers = {"3des-cbc", "arcfour", "arcfour128", "arcfour256", "aes128-cbc", "aes192-cbc", "aes256-cbc", "blowfish-cbc", "cast128-cbc"}
-    sock = None
+        s = socket.create_connection((host, port), timeout=timeout)
+    except OSError:
+        return None
+    s.settimeout(timeout)
+    buf = b""
     try:
-        sock = socket.create_connection((host, port), timeout=timeout)
-        t = paramiko.Transport(sock)
-        t.start_client(timeout=timeout)
-        opts = t.get_security_options()
-        bad_kex = sorted(set(opts.kex) & weak)
-        bad_ciph = sorted(set(opts.ciphers) & weak_ciphers)
-        t.close()
-        if bad_kex or bad_ciph:
-            detail = []
-            if bad_kex:
-                detail.append("échanges de clés faibles (SHA-1) : " + ", ".join(bad_kex))
-            if bad_ciph:
-                detail.append("chiffrements faibles (CBC/arcfour/3DES) : " + ", ".join(bad_ciph))
-            out.append(Finding("SSH-WEAK-ALGO", "SSH : algorithmes faibles acceptés", "medium", CAT,
-                               "Le serveur SSH propose des algorithmes dépréciés qui facilitent les attaques "
-                               "cryptographiques (SHA-1, chiffrements en mode CBC, arcfour, 3DES).",
-                               "Dans sshd_config, limiter KexAlgorithms, Ciphers et MACs aux algorithmes modernes "
-                               "(ex. curve25519-sha256, chacha20-poly1305, aes256-gcm). Voir https://ssh-audit.com/.",
-                               evidence="\n".join(detail), location=loc))
-    except Exception:
-        pass
+        s.sendall(b"SSH-2.0-WebScan_0.5\r\n")
+
+        def recv_until(n: int) -> bool:
+            nonlocal buf
+            while len(buf) < n:
+                chunk = s.recv(4096)
+                if not chunk:
+                    return False
+                buf += chunk
+            return True
+
+        # 1) Ligne d'identification du serveur (peut être précédée de lignes de bannière).
+        while True:
+            nl = buf.find(b"\n")
+            if nl == -1:
+                chunk = s.recv(512)
+                if not chunk:
+                    return None
+                buf += chunk
+                continue
+            line, buf = buf[:nl + 1], buf[nl + 1:]
+            if line.startswith(b"SSH-"):
+                break
+        # 2) Premiers paquets binaires : on cherche SSH_MSG_KEXINIT (code 20).
+        for _ in range(3):
+            if not recv_until(4):
+                return None
+            plen = int.from_bytes(buf[:4], "big")
+            if not (2 <= plen <= 200000) or not recv_until(4 + plen):
+                return None
+            packet, buf = buf[4:4 + plen], buf[4 + plen:]
+            pad = packet[0]
+            payload = packet[1:len(packet) - pad]
+            if payload and payload[0] == 20:
+                return _parse_kexinit(payload)
+        return None
+    except OSError:
+        return None
     finally:
         try:
-            if sock:
-                sock.close()
+            s.close()
         except OSError:
             pass
+
+
+def _parse_kexinit(payload: bytes) -> dict | None:
+    p = payload[1 + 16:]  # ignorer le code de message (1) + le cookie (16)
+    lists: list[str] = []
+    for _ in range(10):
+        if len(p) < 4:
+            break
+        ln = int.from_bytes(p[:4], "big")
+        p = p[4:]
+        lists.append(p[:ln].decode("latin-1"))
+        p = p[ln:]
+    if len(lists) < 6:
+        return None
+    split = lambda s: {x for x in s.split(",") if x}
+    return {"kex": split(lists[0]), "hostkey": split(lists[1]),
+            "ciphers": split(lists[2]) | split(lists[3]), "macs": split(lists[4]) | split(lists[5])}
+
+
+def _check_ssh_algorithms(host: str, port: int, out: list[Finding], timeout: float, loc: str) -> None:
+    algos = _server_kexinit(host, port, timeout)
+    if not algos:
+        return
+    bad_kex = sorted(algos["kex"] & WEAK_KEX)
+    bad_ciph = sorted(algos["ciphers"] & WEAK_CIPHERS)
+    bad_mac = sorted(algos["macs"] & WEAK_MACS)
+    weak_hostkey = sorted(algos["hostkey"] & {"ssh-rsa", "ssh-dss"})
+    if not (bad_kex or bad_ciph or bad_mac or weak_hostkey):
+        return
+    detail = []
+    if bad_kex:
+        detail.append("échanges de clés faibles (SHA-1) : " + ", ".join(bad_kex))
+    if bad_ciph:
+        detail.append("chiffrements faibles (CBC / arcfour / 3DES) : " + ", ".join(bad_ciph))
+    if bad_mac:
+        detail.append("MAC faibles (MD5 / SHA-1 / 64 bits) : " + ", ".join(bad_mac))
+    if weak_hostkey:
+        detail.append("clés d'hôte faibles (SHA-1) : " + ", ".join(weak_hostkey))
+    out.append(Finding("SSH-WEAK-ALGO", "SSH : algorithmes faibles proposés par le serveur", "medium", CAT,
+                       "Le serveur SSH propose des algorithmes dépréciés qui facilitent les attaques "
+                       "cryptographiques (SHA-1, chiffrements en mode CBC, arcfour, 3DES, MAC MD5).",
+                       "Dans sshd_config, limiter KexAlgorithms, Ciphers et MACs aux algorithmes modernes "
+                       "(ex. curve25519-sha256, chacha20-poly1305@openssh.com, aes256-gcm@openssh.com, "
+                       "hmac-sha2-512-etm@openssh.com). Voir https://ssh-audit.com/.",
+                       evidence="\n".join(detail), location=loc))
 
 
 def _check_telnet(host: str, port: int, banner: str, out: list[Finding]) -> None:

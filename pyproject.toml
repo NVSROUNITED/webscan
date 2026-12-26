@@ -13,8 +13,7 @@ dependencies = ["requests>=2.31", "urllib3>=2.1", "jinja2>=3.1", "cryptography>=
 
 [project.optional-dependencies]
 pdf = ["weasyprint>=60"]
-# Audit SSH approfondi (algorithmes) et test d'empreintes salées (bcrypt / sha*crypt / apr1).
-ssh = ["paramiko>=3.0"]
+# Test des empreintes salées (bcrypt / sha*crypt / apr1). L'audit des algorithmes SSH ne nécessite rien.
 hash = ["passlib>=1.7", "bcrypt>=4.0"]
 dev = ["pytest>=8"]
 

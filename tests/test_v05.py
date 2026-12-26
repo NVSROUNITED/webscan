@@ -54,9 +54,32 @@ def _fake_server(responder):
     return srv, port
 
 
+def _kexinit_packet(kex, hostkey, ciphers, macs):
+    import os
+
+    def nl(items):
+        b = ",".join(items).encode()
+        return len(b).to_bytes(4, "big") + b
+
+    payload = (bytes([20]) + os.urandom(16) + nl(kex) + nl(hostkey) + nl(ciphers) + nl(ciphers)
+               + nl(macs) + nl(macs) + nl(["none"]) + nl(["none"]) + nl([]) + nl([])
+               + bytes([0]) + (0).to_bytes(4, "big"))
+    pad = 8 - ((4 + 1 + len(payload)) % 8)
+    if pad < 4:
+        pad += 8
+    packet_len = 1 + len(payload) + pad
+    return packet_len.to_bytes(4, "big") + bytes([pad]) + payload + os.urandom(pad)
+
+
 def _ssh(conn):
     try:
         conn.sendall(b"SSH-2.0-OpenSSH_6.6p1 Ubuntu-2ubuntu2\r\n")
+        # KEXINIT du serveur contenant des algorithmes faibles réels.
+        conn.sendall(_kexinit_packet(
+            kex=["curve25519-sha256", "diffie-hellman-group14-sha1"],
+            hostkey=["ssh-ed25519", "ssh-rsa"],
+            ciphers=["chacha20-poly1305@openssh.com", "aes128-cbc"],
+            macs=["hmac-sha2-256", "hmac-sha1"]))
         conn.recv(256)
     except OSError:
         pass
@@ -114,6 +137,11 @@ def test_ssh_banner_and_old_version():
     assert "SSH-BANNER" in found and "SSH-OLD" in found
     f = found["SSH-OLD"]
     assert f.severity == "medium" and f.attack and f.tips and f.owasp
+    # Les algorithmes faibles sont lus dans le KEXINIT réel du serveur (pas la liste du client).
+    assert "SSH-WEAK-ALGO" in found
+    algo = found["SSH-WEAK-ALGO"]
+    assert "diffie-hellman-group14-sha1" in algo.evidence and "aes128-cbc" in algo.evidence
+    assert "chacha20-poly1305@openssh.com" not in algo.evidence  # un algo fort ne doit pas être signalé
 
 
 def test_telnet_exposed():

@@ -60,7 +60,7 @@ WebScan crawls a target, runs a battery of safe security checks, and produces a 
 | **Access control (IDOR)** | Sequential numeric identifiers in URLs flagged for manual review; optional neighbor-object probe in aggressive mode |
 | **Advanced injections** *(aggressive)* | Blind SQLi (**boolean** and **time-based**) and **command injection** — non-destructive but intrusive, **off by default** (see `--aggressive`) |
 | **Content discovery** | Built-in dictionary scan (gobuster-style) for admin panels, backups, config files and other hidden paths, with soft-404 filtering — GET only, no credential brute-force |
-| **Network services** | **SSH** (banner, obsolete SSH-1, old OpenSSH, weak KEX/cipher algorithms when `paramiko` is installed), **Telnet** (cleartext service exposed), **FTP** (banner, **anonymous login** allowed) |
+| **Network services** | **SSH** (banner, obsolete SSH-1, old OpenSSH, weak KEX/cipher/MAC algorithms read from the server's KEXINIT), **Telnet** (cleartext service exposed), **FTP** (banner, **anonymous login** allowed) |
 | **Password-hash audit** | Built-in **offline** weak-hash check (hashcat-style): collects exposed password hashes (`.htpasswd`, HTML/JS, backups), identifies the type and tests them against a short built-in common-password list — offline and bounded, **authorized use only** |
 
 ### Scan profiles
@@ -198,10 +198,10 @@ MIT — see [LICENSE](LICENSE). Use responsibly: see [RESPONSIBLE_USE.md](RESPON
 ## New in 0.5
 
 - **Content discovery** (gobuster-style, built in): dictionary scan of common paths with soft-404 filtering (`pentest` profile).
-- **SSH / Telnet / FTP checks**: service banners, obsolete SSH-1, old OpenSSH, weak SSH algorithms (optional `paramiko`), exposed Telnet, and anonymous FTP login.
+- **SSH / Telnet / FTP checks**: service banners, obsolete SSH-1, old OpenSSH, weak SSH algorithms (read from the server's KEXINIT, no extra dependency), exposed Telnet, and anonymous FTP login.
 - **Offline password-hash audit** (hashcat-style, built in): finds exposed hashes, identifies the type and flags any that fall to a short common-password list — fully offline, authorized use only.
 - More professional report wording and GUI labels; version bumped to 0.5.0.
-- Optional extras: `pip install ".[ssh]"` (SSH algorithm audit) and `pip install ".[hash]"` (salted-hash testing: bcrypt, sha*crypt, apr1).
+- Optional extra: `pip install ".[hash]"` enables salted-hash testing (bcrypt, sha*crypt, apr1); the SSH algorithm audit needs nothing extra.
 
 ## New in 0.4
 

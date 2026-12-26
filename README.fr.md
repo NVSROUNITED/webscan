@@ -33,7 +33,7 @@ Il analyse un site que vous possédez (ou que vous êtes autorisé à tester), c
 | Contrôle d'accès (IDOR) | Identifiants numériques/séquentiels exposés dans les URL, signalés pour revue manuelle ; sonde d'objet voisin en mode agressif |
 | Injections avancées *(agressif)* | SQLi aveugle **booléenne** et **temporelle**, **injection de commande** — non destructif mais intrusif, **désactivé par défaut** (voir `--aggressive`) |
 | Découverte de contenu | Scan par dictionnaire intégré (équivalent de gobuster) : pages d'administration, sauvegardes, fichiers de configuration et chemins cachés, avec filtrage des soft-404 — GET uniquement, aucune force brute d'identifiants |
-| Services réseau | **SSH** (bannière, protocole SSH-1 obsolète, OpenSSH ancien, algorithmes KEX/chiffrement faibles si `paramiko` est installé), **Telnet** (service en clair exposé), **FTP** (bannière, **connexion anonyme** autorisée) |
+| Services réseau | **SSH** (bannière, protocole SSH-1 obsolète, OpenSSH ancien, algorithmes KEX/chiffrement/MAC faibles lus dans le KEXINIT du serveur), **Telnet** (service en clair exposé), **FTP** (bannière, **connexion anonyme** autorisée) |
 | Audit d'empreintes | Contrôle **hors ligne** intégré des empreintes faibles (équivalent de hashcat) : collecte les empreintes exposées (`.htpasswd`, HTML/JS, sauvegardes), identifie leur type et les teste contre une courte liste de mots de passe courants — hors ligne et borné, **usage autorisé uniquement** |
 
 ### Profils
@@ -149,10 +149,10 @@ MIT, voir [LICENSE](LICENSE).
 ## Nouveautés 0.5
 
 - **Découverte de contenu** (équivalent de gobuster, intégré) : scan par dictionnaire des chemins courants avec filtrage des soft-404 (profil `pentest`).
-- **Contrôles SSH / Telnet / FTP** : bannières des services, protocole SSH-1 obsolète, OpenSSH ancien, algorithmes SSH faibles (`paramiko` facultatif), Telnet exposé et connexion FTP anonyme.
+- **Contrôles SSH / Telnet / FTP** : bannières des services, protocole SSH-1 obsolète, OpenSSH ancien, algorithmes SSH faibles (lus dans le KEXINIT du serveur, sans dépendance), Telnet exposé et connexion FTP anonyme.
 - **Audit d'empreintes hors ligne** (équivalent de hashcat, intégré) : repère les empreintes exposées, identifie leur type et signale celles qui tombent face à une courte liste de mots de passe courants — 100 % hors ligne, usage autorisé uniquement.
 - Formulations du rapport et libellés de l'interface plus professionnels ; version portée à 0.5.0.
-- Extras facultatifs : `pip install ".[ssh]"` (audit des algorithmes SSH) et `pip install ".[hash]"` (test des empreintes salées : bcrypt, sha*crypt, apr1).
+- Extra facultatif : `pip install ".[hash]"` active le test des empreintes salées (bcrypt, sha*crypt, apr1) ; l'audit des algorithmes SSH ne nécessite rien.
 
 ## Nouveautés 0.4
 
