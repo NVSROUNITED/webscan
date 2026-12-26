@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rapport WebScan – {{ r.host }}</title>
+<style>
+  :root { --critical:#8e1230; --high:#d6402f; --medium:#e08a00; --low:#2874c6; --info:#697386; --bg:#f4f6fd; --ink:#0b1437; --muted:#52597a; --line:#c9d1ee; --navy:#0d1b4c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif; color:var(--ink); background:var(--bg); -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .wrap { max-width:1040px; margin:0 auto; padding:28px 22px 64px; }
+  a { color:#0d1b4c; }
+  .cover { background:linear-gradient(120deg,#060d2b,#0d1b4c 55%,#1a2f73); box-shadow:0 10px 30px rgba(13,27,76,.35); color:#fff; border-radius:18px; padding:34px 36px; display:flex; justify-content:space-between; gap:24px; flex-wrap:wrap; align-items:center; }
+  .cover h1 { font-size:30px; margin:6px 0; line-height:1.2; }
+  .cover .kicker { font-size:12px; letter-spacing:.16em; text-transform:uppercase; color:#fff; font-weight:700; }
+  .cover .sub { color:#fff; font-size:13.5px; word-break:break-all; }
+  .grade { width:128px; height:128px; border-radius:50%; display:flex; flex-direction:column; align-items:center; justify-content:center; border:8px solid #fff; background-clip:padding-box; }
+  .grade b { font-size:48px; line-height:1; } .grade span { font-size:12px; }
+  .g-A,.g-B { background-color:#1e8449; } .g-C { background-color:#d68910; } .g-D,.g-E { background-color:#d6402f; } .g-F { background-color:#8e1230; }
+  h2 { font-size:20px; margin:42px 0 14px; color:var(--navy); }
+  h2::after { content:""; display:block; width:60px; height:4px; background:#1a2f73; margin-top:6px; border-radius:2px; }
+  h3 { font-size:17px; margin:0; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px 20px; box-shadow:0 2px 10px rgba(13,27,76,.12); }
+  .overview { display:grid; grid-template-columns:220px 1fr; gap:18px; align-items:stretch; }
+  .donut { text-align:center; } .donut svg { width:170px; height:170px; }
+  .legend { display:flex; flex-wrap:wrap; gap:6px 12px; justify-content:center; font-size:12.5px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; }
+  .tiles { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-top:14px; }
+  .tile { background:#f4f6fd; border-radius:10px; padding:10px 12px; border-top:4px solid var(--c); } .tile b { display:block; font-size:26px; } .tile span { font-size:12.5px; color:var(--muted); }
+  .critical { --c:var(--critical); } .high { --c:var(--high); } .medium { --c:var(--medium); } .low { --c:var(--low); } .info { --c:var(--info); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  th,td { padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .badge { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700; color:#fff; background:var(--c); white-space:nowrap; }
+  .chip { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; background:#e8edfb; color:#0d1b4c; }
+  .finding { background:#fff; border:1px solid var(--line); border-radius:14px; margin:18px 0; overflow:hidden; box-shadow:0 2px 12px rgba(13,27,76,.14); }
+  .fhead { border-left:7px solid var(--c); padding:14px 20px; background:linear-gradient(90deg,#e8edfb,#fff); }
+  .fhead h3 { margin:6px 0 8px; } .num { color:var(--muted); font-weight:400; }
+  .fbody { padding:4px 20px 20px; border-left:7px solid var(--c); }
+  .label { font-weight:700; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:16px 0 5px; }
+  .where { background:#e8edfb; border-radius:9px; padding:8px 12px; font-size:13.5px; word-break:break-all; margin-top:12px; }
+  .attack { background:#fdecea; border-radius:10px; padding:12px 16px; } .attack p { margin:0 0 6px; }
+  .attack ol { margin:6px 0 0; padding-left:22px; } .attack li { margin:3px 0; }
+  .fix { background:#eaf7ee; border-radius:10px; padding:12px 16px; white-space:pre-line; }
+  ul.tips { margin:8px 0 0; padding-left:20px; }
+  pre { margin:0; border-radius:10px; padding:12px 14px; white-space:pre-wrap; word-break:break-all; font:12.5px/1.55 Consolas,ui-monospace,monospace; }
+  pre.ex { background:#fff5f5; color:#8e1230; border:1px solid #fbc4bd; } pre.code { background:#f0fdf4; color:#14532d; border:1px solid #bbe7c8; margin-top:8px; } pre.plain { background:#f4f6fd; border:1px solid #c9d1ee; }
+  details { margin-top:14px; } summary { cursor:pointer; color:var(--muted); font-size:13px; font-weight:600; }
+  .refs a { font-size:13px; word-break:break-all; display:block; }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; }
+  .filters label { font-size:13px; background:#fff; border:1px solid var(--line); border-radius:999px; padding:3px 12px; cursor:pointer; }
+  .notice { font-size:13px; color:var(--muted); margin-top:36px; border-top:1px solid var(--line); padding-top:12px; }
+  @media (max-width:720px) { .overview { grid-template-columns:1fr; } .tiles { grid-template-columns:repeat(2,1fr); } }
+  @media print { @page { margin:12mm; } body { background:#fff; font-size:12.5px; } .wrap { padding:0; max-width:none; } .filters,details.evidence summary { display:none; }
+    h2,.fhead { break-after:avoid; } .attack,.fix,pre,tr { break-inside:avoid; } .panel,.finding { box-shadow:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="cover">
+  <div style="flex:1; min-width:260px">
+    <div class="kicker">Audit de sécurité web · Confidentiel</div>
+    <h1>{{ r.client or r.host }}</h1>
+    <div>{{ r.target }}</div>
+    <div class="sub">{% if r.prepared_by %}Préparé par {{ r.prepared_by }} · {% endif %}{{ r.started[:10] }} à {{ r.started[11:16] }} UTC · profil « {{ r.profile }} » · {{ r.duration_s }} s · {{ r.requests }} requêtes · WebScan {{ r.version }}</div>
+  </div>
+  <div class="grade g-{{ r.grade }}"><b>{{ r.grade }}</b><span>{{ r.score }}/100</span></div>
+</header>
+
+<h2>Résumé pour la direction</h2>
+<div class="overview">
+  <div class="panel donut">
+    <svg viewBox="0 0 42 42" role="img" aria-label="Répartition par sévérité">
+      <circle cx="21" cy="21" r="15.915" fill="none" stroke="#e8edfb" stroke-width="6"/>
+      {% for s, share, off in donut %}<circle cx="21" cy="21" r="15.915" fill="none" stroke="var(--{{ s }})" stroke-width="6" stroke-dasharray="{{ share }} {{ 100 - share }}" stroke-dashoffset="{{ off + 25 }}"/>{% endfor %}
+      <text x="21" y="22" text-anchor="middle" font-size="8" font-weight="700" fill="#0b1437">{{ actionable|length }}</text>
+      <text x="21" y="27" text-anchor="middle" font-size="3" fill="#52597a">à corriger</text>
+    </svg>
+    <div class="legend">{% for s, share, off in donut %}<span><i style="background:var(--{{ s }})"></i>{{ labels[s] }}</span>{% endfor %}</div>
+  </div>
+  <div class="panel">
+    <p style="margin-top:0">
+    {% if r.counts.critical %}<b>Risque critique.</b> Au moins une faille permet une compromission grave : agissez immédiatement.
+    {% elif r.counts.high %}<b>Risque élevé.</b> Des problèmes importants doivent être corrigés sous 48 h.
+    {% elif r.counts.medium %}<b>Risque modéré.</b> La protection du site doit être renforcée cette semaine.
+    {% elif actionable %}<b>Risque faible.</b> Seuls des durcissements mineurs sont recommandés.
+    {% else %}<b>Aucun problème notable détecté</b> par les vérifications effectuées. Cela ne garantit pas l'absence de vulnérabilités.{% endif %}
+    </p>
+    <div class="tiles">{% for s in severities %}<div class="tile {{ s }}"><b>{{ r.counts[s] }}</b><span>{{ labels[s] }}</span></div>{% endfor %}</div>
+    {% if r.errors %}<p><b>Scan incomplet :</b> {{ r.errors|length }} erreur(s), voir « Périmètre et méthode ».</p>{% endif %}
+  </div>
+</div>
+
+{% if actionable %}
+<h2>Plan d'action</h2>
+{% for title, delay, items in plan if items %}
+<div class="panel" style="margin-bottom:12px">
+  <h3>{{ title }} <span class="num">· {{ delay }}</span></h3>
+  <table><tr><th>N°</th><th>Sévérité</th><th>Problème</th><th>Effort</th></tr>
+  {% for n, f in items %}<tr><td>{{ n }}</td><td><span class="badge {{ f.severity }}">{{ labels[f.severity] }}</span></td><td><a href="#f{{ n }}">{{ f.title }}</a></td><td>{{ f.effort }}</td></tr>{% endfor %}
+  </table>
+</div>
+{% endfor %}
+
+{% if owasp %}
+<h2>Classement OWASP Top 10:2025</h2>
+<div class="panel"><table><tr><th>Catégorie</th><th>Problèmes</th><th>Pire sévérité</th></tr>
+{% for name, row in owasp %}<tr><td>{{ name }}</td><td>{{ row.count }}</td><td><span class="badge {{ row.worst }}">{{ labels[row.worst] }}</span></td></tr>{% endfor %}
+</table></div>
+{% endif %}
+
+<h2>Failles, scénarios d'attaque et solutions</h2>
+<div class="filters">{% for s in severities[:-1] %}<label><input type="checkbox" checked data-sev="{{ s }}"> {{ labels[s] }}</label>{% endfor %}</div>
+{% for n, f in anchors %}
+<article class="finding {{ f.severity }}" data-sev="{{ f.severity }}" id="f{{ n }}">
+  <div class="fhead">
+    <span class="badge">{{ labels[f.severity] }}</span>
+    {% if f.owasp %}<span class="chip">{{ f.owasp }}</span>{% endif %}
+    {% if f.cwe %}<span class="chip">{{ f.cwe }}</span>{% endif %}
+    {% if f.effort %}<span class="chip">⏱ {{ f.effort }}</span>{% endif %}
+    <h3><span class="num">#{{ n }}</span> {{ f.title }}</h3>
+    <div class="num" style="font-size:12px">{{ f.category }} · {{ f.source }} · {{ f.id }}</div>
+  </div>
+  <div class="fbody">
+    {% if f.location %}<div class="where"><b>📍 Où :</b> {{ f.location }}</div>{% endif %}
+    <p>{{ f.description }}</p>
+    {% if f.impact %}<p><b>Impact :</b> {{ f.impact }}</p>{% endif %}
+    {% if f.attack or f.steps %}<div class="label">Comment un attaquant peut en profiter</div>
+    <div class="attack">{% if f.attack %}<p>{{ f.attack }}</p>{% endif %}{% if f.steps %}<ol>{% for s in f.steps %}<li>{{ s }}</li>{% endfor %}</ol>{% endif %}</div>{% endif %}
+    {% if f.example %}<div class="label">Exemple d'attaque (illustration)</div><pre class="ex">{{ f.example }}</pre>{% endif %}
+    {% if f.details %}<div class="label">Détail</div>
+    <table><tr>{% for k in f.details[0].keys() %}<th>{{ k }}</th>{% endfor %}</tr>
+    {% for row in f.details %}<tr>{% for k, v in row.items() %}<td>{% if v is string and v.startswith('CVE-') %}<a href="https://nvd.nist.gov/vuln/detail/{{ v }}" target="_blank" rel="noopener">{{ v }}</a>{% elif k == 'Sévérité' and v in labels %}<span class="badge {{ v }}">{{ labels[v] }}</span>{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+    </table>{% endif %}
+    <div class="label">Solution</div>
+    <div class="fix">{{ f.remediation or "Appliquez les conseils ci-dessous." }}</div>
+    {% if f.tips %}<ul class="tips">{% for t in f.tips %}<li>{{ t }}</li>{% endfor %}</ul>{% endif %}
+    {% if f.fix_code %}<pre class="code">{{ f.fix_code }}</pre>{% endif %}
+    {% if f.verify %}<div class="label">Vérifier la correction</div><pre class="plain">{{ f.verify }}</pre>{% endif %}
+    {% if f.evidence %}<details class="evidence" open><summary>Preuve relevée pendant le scan</summary><pre class="plain">{{ f.evidence }}</pre></details>{% endif %}
+    {% if f.references %}<details class="refs"><summary>Références</summary>{% for ref in f.references %}<a href="{{ ref }}" target="_blank" rel="noopener">{{ ref }}</a>{% endfor %}</details>{% endif %}
+  </div>
+</article>
+{% endfor %}
+{% endif %}
+
+{% if info %}
+<h2>Informations complémentaires</h2>
+<div class="panel"><table><tr><th>Vérification</th><th>Constat</th></tr>
+{% for cat, items in info.items() %}{% for f in items %}<tr><td><b>{{ f.title }}</b><br><span class="num" style="font-size:12px">{{ cat }}</span></td><td>{{ f.description }}
+{% if f.details %}<br>{% for row in f.details %}<span class="chip">{% for v in row.values() %}{{ v }} {% endfor %}</span> {% endfor %}{% endif %}
+{% if f.evidence %}<details><summary>Détail</summary><pre class="plain">{{ f.evidence }}</pre></details>{% endif %}</td></tr>{% endfor %}{% endfor %}
+</table></div>
+{% endif %}
+
+<h2>Périmètre et méthode</h2>
+<div class="panel"><table>
+  <tr><td>Cible</td><td>{{ r.target }}</td></tr>
+  <tr><td>Autorisation</td><td>Confirmée par « {{ r.authorization.name or 'non renseigné' }} » le {{ r.authorization.timestamp }}{% if r.authorization.note %} ({{ r.authorization.note }}){% endif %}</td></tr>
+  <tr><td>Modules exécutés</td><td>{{ r.modules | join(', ') }}</td></tr>
+  <tr><td>Outils externes</td><td>{% if r.tools %}{% for t in r.tools %}{{ t.tool }} : {{ t.status }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}aucun{% endif %}</td></tr>
+  <tr><td>Technologies détectées</td><td>{% for t in r.technologies %}{{ t.name }} {{ t.version }}{% if not loop.last %}, {% endif %}{% else %}aucune{% endfor %}</td></tr>
+  <tr><td>Pages explorées</td><td>{{ r.pages | length }}</td></tr>
+  {% if r.errors %}<tr><td>Erreurs pendant le scan</td><td>{% for e in r.errors %}{{ e }}<br>{% endfor %}</td></tr>{% endif %}
+</table></div>
+<p class="notice">Rapport produit par des tests automatisés et non destructifs. Il peut contenir des faux positifs, ne couvre pas tout et ne remplace pas un test d'intrusion manuel. Les exemples d'attaque sont des illustrations à n'utiliser que sur des systèmes que vous êtes autorisé à tester.</p>
+</div>
+<script>
+document.querySelectorAll('.filters input').forEach(cb => cb.addEventListener('change', () => {
+  document.querySelectorAll('.finding[data-sev="' + cb.dataset.sev + '"]').forEach(el => el.style.display = cb.checked ? '' : 'none');
+}));
+</script>
+</body>
+</html>

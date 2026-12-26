@@ -15,6 +15,22 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 USER_AGENT = f"WebScan/{__version__} (authorized non-destructive security assessment)"
 
 
+def read_tolerant(resp: requests.Response, limit: int) -> bytes:
+    """Lit le corps en gardant ce qui a été reçu même si le serveur coupe la connexion
+    (réponse sans Content-Length suivie d'une fermeture TLS brutale). iter_content perdrait le dernier bloc."""
+    chunks, size = [], 0
+    try:
+        while size < limit:
+            chunk = resp.raw.read1(65536, decode_content=True)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+    except (requests.exceptions.RequestException, urllib3.exceptions.HTTPError, OSError):
+        pass
+    return b"".join(chunks)
+
+
 class OutOfScopeError(Exception):
     pass
 
@@ -33,6 +49,7 @@ class ScanClient:
         self.timeout = timeout
         self.max_requests = max_requests
         self.count = 0
+        self.on_request = None  # suivi en direct : (méthode, url, code HTTP)
         self._last = 0.0
         self._lock = threading.Lock()
         self.session = requests.Session()
@@ -76,7 +93,16 @@ class ScanClient:
         self._throttle()
         kwargs.setdefault("timeout", self.timeout)
         kwargs.setdefault("verify", False)  # la config TLS est auditée séparément
-        resp = self.session.request(method, url, allow_redirects=False, **kwargs)
+        if kwargs.get("stream"):
+            resp = self.session.request(method, url, allow_redirects=False, **kwargs)
+        else:
+            kwargs.pop("stream", None)
+            resp = self.session.request(method, url, allow_redirects=False, stream=True, **kwargs)
+            resp._content = read_tolerant(resp, 5_000_000)
+            resp._content_consumed = True
+            resp.close()
+        if self.on_request:
+            self.on_request(method, url, resp.status_code)
         # Si le serveur signale une surcharge, on ralentit fortement.
         if resp.status_code in (429, 503):
             retry = resp.headers.get("Retry-After", "")

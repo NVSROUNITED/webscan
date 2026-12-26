@@ -4,15 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "webscan"
-version = "0.2.0"
+version = "0.6.0"
 description = "Scanner de sécurité web non destructif avec interface graphique et rapports HTML/JSON/PDF"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
-dependencies = ["requests>=2.31", "jinja2>=3.1", "cryptography>=42", "flask>=3.0"]
+dependencies = ["requests>=2.31", "urllib3>=2.1", "jinja2>=3.1", "cryptography>=42", "flask>=3.0", "dnspython>=2.4"]
 
 [project.optional-dependencies]
 pdf = ["weasyprint>=60"]
+# Test des empreintes salées (bcrypt / sha*crypt / apr1). L'audit des algorithmes SSH ne nécessite rien.
+hash = ["passlib>=1.7", "bcrypt>=4.0"]
 dev = ["pytest>=8"]
 
 [project.scripts]
