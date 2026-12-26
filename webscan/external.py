@@ -121,10 +121,24 @@ def _docker_net() -> list[str]:
 
 def run_nuclei(ctx) -> list[Finding]:
     rate = max(1, int(ctx.options.get("rate", 5)))
-    cmd = [which("nuclei"), "-u", ctx.target, "-jsonl", "-silent", "-nc", "-duc", "-rl", str(rate), "-c", "5",
+    nuclei = which("nuclei")
+    # Mise à jour optionnelle des modèles pour couvrir les CVE très récentes (« zero-day » publiées).
+    if ctx.options.get("nuclei_update"):
+        _run([nuclei, "-update-templates", "-duc"], timeout=600, log=ctx.log)
+    severity = (ctx.options.get("nuclei_severity") or "").strip() or (
+        "info,low,medium,high,critical" if ctx.options.get("nuclei_info") else "low,medium,high,critical")
+    cmd = [nuclei, "-u", ctx.target, "-jsonl", "-silent", "-nc", "-duc", "-rl", str(rate), "-c", "5",
+           # On exclut TOUJOURS les modèles destructifs/intrusifs (usage responsable).
            "-etags", "dos,intrusive,fuzz,bruteforce,brute-force", "-timeout", "7",
-           # les modèles « info » (détection de technologies) sont très nombreux : exclus par défaut pour diviser la durée
-           "-severity", "info,low,medium,high,critical" if ctx.options.get("nuclei_info") else "low,medium,high,critical"]
+           "-severity", severity]
+    # Filtrage par tags (ex. cve, exposures, misconfig, tech) pour cibler certaines familles.
+    tags = (ctx.options.get("nuclei_tags") or "").strip()
+    if tags:
+        cmd += ["-tags", tags]
+    # Dossier de modèles personnalisés (ex. règles maison pour une CVE récente non encore publiée).
+    templates = (ctx.options.get("nuclei_templates") or "").strip()
+    if templates and Path(templates).exists():
+        cmd += ["-t", templates]
     p = _run(cmd, timeout=int(ctx.options.get("tool_timeout", 3600)), log=ctx.log)
     out = []
     if not p:

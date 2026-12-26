@@ -67,6 +67,10 @@ def run(ctx) -> list[Finding]:
             except Exception:
                 continue
             m = re.search(sig, r.text)
+            # Évite le faux positif quand le serveur se contente de renvoyer la charge : la signature
+            # trouvée ne doit pas être un simple reflet de l'URL envoyée (ex. « computeMetadata » est dans la charge).
+            if m and m.group(0).lower() in payload.lower():
+                m = None
             if m:
                 snippet = m.group(0) + " ****(suite masquée)"  # on ne recopie pas le contenu interne dans le rapport
                 out.append(Finding("SSRF-CONFIRMED", f"SSRF confirmée (paramètre « {param} »)", sev, CAT,

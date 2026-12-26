@@ -5,28 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WebScan</title>
 <style>
-  :root { --ink:#1d2330; --muted:#5f6b7a; --line:#e3e6ea; --bg:#f6f7f9; --accent:#1f5eff; --crit:#7a1020; --high:#c0392b; --med:#d68910; --low:#2874a6; --info:#6c757d; }
+  :root { --ink:#0b1437; --muted:#52597a; --line:#c9d1ee; --bg:#f4f6fd; --accent:#1a2f73; --crit:#7a1020; --high:#c0392b; --med:#d68910; --low:#2874a6; --info:#6c757d; }
   * { box-sizing:border-box; }
   body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
-  .top { background:#111827; color:#fff; padding:14px 24px; display:flex; justify-content:space-between; align-items:center; }
-  .top b { font-size:18px; } .top span { opacity:.7; font-size:13px; }
+  .top { background:linear-gradient(120deg,#060d2b,#0d1b4c 55%,#1a2f73); color:#fff; padding:18px 24px; box-shadow:0 4px 18px rgba(13,27,76,.35); display:flex; justify-content:space-between; align-items:center; }
+  .top b { font-size:22px; } .top span { font-size:13px; font-weight:600; }
   .grid { display:grid; grid-template-columns: 400px 1fr; gap:20px; padding:20px; max-width:1500px; margin:0 auto; }
-  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px; }
-  h2 { font-size:16px; margin:0 0 12px; }
+  .card { background:#fff; border:1px solid var(--line); border-top:5px solid #1a2f73; border-radius:14px; padding:18px; box-shadow:0 6px 22px rgba(13,27,76,.12); }
+  h2 { font-size:17px; margin:0 0 12px; color:#0d1b4c; }
   label.f { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
-  input[type=text], input[type=number], select { width:100%; padding:9px 10px; border:1px solid #cfd5dc; border-radius:8px; font:inherit; }
+  input[type=text], input[type=number], select { width:100%; padding:9px 10px; border:1px solid #8e9cd0; border-radius:8px; font:inherit; }
   .row { display:flex; gap:10px; } .row > div { flex:1; }
   .checks label { display:flex; gap:8px; align-items:center; font-size:14px; margin:4px 0; }
   .checks small { color:var(--muted); }
   .auth { background:#fff7e6; border:1px solid #f3d19c; border-radius:10px; padding:12px; margin-top:16px; font-size:13.5px; }
   .auth label { display:flex; gap:8px; align-items:flex-start; }
-  button { margin-top:16px; width:100%; padding:11px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:600 15px system-ui; cursor:pointer; }
+  button { margin-top:16px; width:100%; padding:11px; border:0; border-radius:8px; background:linear-gradient(120deg,#0d1b4c,#1a2f73); color:#fff; font:600 15px system-ui; cursor:pointer; }
   button.secondary { background:#fff; color:var(--accent); border:1px solid var(--accent); margin-top:8px; padding:7px; font-size:14px; }
-  button:disabled { background:#9db4f5; cursor:default; }
+  button:disabled { background:#c9d1ee; cursor:default; }
   .err { color:var(--high); font-size:13.5px; margin-top:8px; min-height:1em; }
-  .bar { height:8px; background:#e9ecef; border-radius:99px; overflow:hidden; margin:8px 0 12px; }
-  .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .3s; }
-  #log { background:#0f172a; color:#d1d5db; font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace; border-radius:8px; padding:10px 12px; height:180px; overflow:auto; white-space:pre-wrap; }
+  .bar { height:8px; background:#e8edfb; border-radius:99px; overflow:hidden; margin:8px 0 12px; }
+  .bar i { display:block; height:100%; width:0; background:linear-gradient(90deg,#0d1b4c,#2f4bb0); transition:width .3s; }
+  #log { background:#000; color:#d1d5db; border:1px solid #000; font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace; border-radius:8px; padding:10px 12px; height:260px; overflow:auto; white-space:pre-wrap; }
+  #tests { max-height:320px; overflow:auto; margin-bottom:12px; }
+  .t { display:flex; gap:10px; align-items:center; padding:6px 10px; border:1px solid var(--line); border-radius:8px; margin:4px 0; font-size:14px; }
+  .t b { flex:1; font-weight:600; } .t.waiting { opacity:.5; } .t.running { border-color:var(--accent); background:#e8edfb; }
+  .t.running .ico { animation:blink .9s infinite alternate; } @keyframes blink { to { opacity:.15; } }
+  .found { margin:0 0 6px 34px; font-size:13px; } .found div { padding:2px 0; } .found .pill { font-size:11px; margin-right:8px; }
   .result { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:12px 0; }
   .pill { padding:3px 10px; border-radius:99px; color:#fff; font-size:13px; font-weight:600; }
   .actions a { font-size:14px; margin-right:14px; color:var(--accent); }
@@ -48,8 +53,9 @@
       <select id="profile">
         <option value="passive">Passif : page d'accueil seule, aucun test actif</option>
         <option value="quick">Rapide : en-têtes, TLS, cookies, CORS</option>
-        <option value="standard">Standard : + fichiers exposés, technos/CVE, ports</option>
+        <option value="standard">Standard : + fichiers exposés, technos/CVE, ports, services SSH/Telnet/FTP</option>
         <option value="full" selected>Complet : + tests XSS, SQLi, SSRF, redirection</option>
+        <option value="pentest">Pentest : + découverte de contenu, CSRF, LFI, API/GraphQL, désérialisation, JWT, IDOR, audit d'empreintes</option>
       </select>
       <div class="row">
         <div><label class="f" for="rate">Requêtes / seconde</label><input type="number" id="rate" value="5" min="0.5" max="20" step="0.5"></div>
@@ -66,6 +72,7 @@
         {% endif %}
         <label><input type="checkbox" id="offline"> Hors ligne (ne pas interroger OSV.dev ni la NVD)</label>
         <label><input type="checkbox" id="pdf"> Générer aussi un PDF (WeasyPrint)</label>
+        <label><input type="checkbox" id="aggressive"> <span>Mode agressif (profil pentest) : tests intrusifs non destructifs — SQLi aveugle, injection de commande, sonde IDOR. Plus bruyant ; cibles autorisées uniquement.</span></label>
       </div>
       <label class="f" for="callback">URL de rappel SSRF hors bande (facultatif)</label>
       <input type="text" id="callback" placeholder="https://xxxx.oast.fun ou webhook.site/…" autocomplete="off">
@@ -75,6 +82,8 @@
         <input type="text" id="confirm" placeholder="monsite.fr" autocomplete="off">
         <label class="f" for="name">Votre nom (figurera dans le rapport)</label>
         <input type="text" id="name" autocomplete="off">
+        <label class="f" for="client">Nom du client (facultatif, couverture du rapport)</label>
+        <input type="text" id="client" autocomplete="off">
       </div>
       <button id="go">Lancer le scan</button>
       <div class="err" id="err"></div>
@@ -87,6 +96,7 @@
   <div class="card">
     <h2 id="status">Prêt</h2>
     <div class="bar"><i id="bar"></i></div>
+    <div id="tests"></div>
     <div id="log"></div>
     <div class="result" id="result"></div>
     <div class="actions" id="actions"></div>
@@ -119,22 +129,47 @@ async function history() {
                       a.onclick = () => { $('status').textContent = r.name; $('result').innerHTML = ''; show(r.name); }; $('history').appendChild(a); });
 }
 
+const ICONS = {waiting:'○', running:'●', done:'✓', error:'✗', skipped:'–'};
+const STATE = {waiting:'en attente', running:'en cours…', error:'erreur', skipped:'non installé'};
+function el(tag, cls, text) { const e = document.createElement(tag); e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function renderTests(tests) {
+  const box = $('tests'), key = JSON.stringify(tests);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key; box.textContent = '';
+  let current = null;
+  tests.forEach(t => {
+    const row = el('div', 't ' + t.status);
+    const n = t.findings.length;
+    row.append(el('span', 'ico', ICONS[t.status]), el('b', '', t.name), el('span', '', t.status === 'done' ? (n ? n + ' problème(s)' : 'OK') : STATE[t.status]));
+    box.appendChild(row);
+    if (t.status === 'running') current = row;
+    if (n) {
+      const list = el('div', 'found');
+      t.findings.forEach(f => { const d = el('div', ''); const p = el('span', 'pill', LABELS[f.severity]); p.style.background = COLORS[f.severity]; d.append(p, f.title); list.appendChild(d); });
+      box.appendChild(list);
+    }
+  });
+  if (current) box.scrollTop = current.offsetTop - box.offsetTop - 80;
+}
+
 $('go').onclick = async () => {
   $('err').textContent = '';
   const body = { target: $('target').value, profile: $('profile').value, rate: +$('rate').value, max_pages: +$('pages').value,
     tools: [...document.querySelectorAll('.tool:checked')].map(c => c.value), offline: $('offline').checked, pdf: $('pdf').checked,
-    ssrf_callback: $('callback').value, authorized: $('authorized').checked, confirm_host: $('confirm').value, name: $('name').value };
+    ssrf_callback: $('callback').value, aggressive: $('aggressive').checked,
+    authorized: $('authorized').checked, confirm_host: $('confirm').value, name: $('name').value, client: $('client').value };
   const res = await fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WebScan-Token': TOKEN }, body: JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) { $('err').textContent = data.error || 'Erreur'; return; }
-  $('go').disabled = true; $('log').textContent = ''; $('result').innerHTML = ''; $('actions').innerHTML = '';
+  $('go').disabled = true; $('log').textContent = ''; $('result').innerHTML = ''; $('actions').innerHTML = ''; $('tests').textContent = ''; $('tests').dataset.key = ''; $('bar').style.width = '0';
   $('viewer').innerHTML = '<div class="empty">Scan en cours…</div>'; $('status').textContent = 'Scan de ' + body.target;
   let since = 0;
   const poll = async () => {
     const s = await (await fetch('/api/scan/' + data.id + '?since=' + since)).json();
     since = s.next; $('bar').style.width = s.progress + '%';
+    renderTests(s.tests);
     if (s.log.length) { $('log').textContent += s.log.join('\n') + '\n'; $('log').scrollTop = 1e9; }
-    if (s.status === 'running') return setTimeout(poll, 1000);
+    if (s.status === 'running' || since < s.total) return setTimeout(poll, 400);
     $('go').disabled = false;
     if (s.status === 'done') {
       $('status').textContent = 'Terminé : note ' + s.result.grade + ' (' + s.result.score + '/100)';
@@ -142,6 +177,7 @@ $('go').onclick = async () => {
       show(s.files.html);
       if (s.files.pdf) $('actions').innerHTML += '<a href="/reports/' + encodeURIComponent(s.files.pdf) + '?download=1">Télécharger le PDF</a>';
       if (s.pdf_error) $('err').textContent = s.pdf_error;
+      if (s.files.csv) $('actions').innerHTML += '<a href="/reports/' + encodeURIComponent(s.files.csv) + '?download=1">Plan de correction (CSV)</a>';
       history();
     } else { $('status').textContent = 'Échec du scan'; }
   };

@@ -7,7 +7,9 @@ import traceback
 from urllib.parse import urlparse
 
 from . import __version__, external
-from .checks import cookies, cors, exposure, fingerprint, headers, injection, misc, ports, server, ssrf, tls
+from .checks import (access, aggressive, api, auth, cookies, cors, csrf, deserialize, discovery, email_security,
+                     exposure, fingerprint, hashaudit, headers, inclusion, injection, misc, netservices, ports,
+                     server, ssrf, tls, traversal)
 from .context import ScanContext
 from .crawler import crawl, parse_html
 from .http import BudgetExceeded, ScanClient
@@ -16,18 +18,39 @@ from .models import SEVERITIES, Finding, score
 
 PROFILES = {
     # Passif : page d'accueil uniquement, aucun test actif (pour un site dont vous n'êtes pas propriétaire, en signalement responsable)
-    "passive": ["headers", "tls", "cookies", "cors", "server", "fingerprint"],
+    "passive": ["headers", "tls", "cookies", "cors", "server", "fingerprint", "email"],
     "quick": ["headers", "tls", "cookies", "cors", "server"],
-    "standard": ["headers", "tls", "cookies", "cors", "server", "exposure", "fingerprint", "ports", "misc"],
-    "full": ["headers", "tls", "cookies", "cors", "server", "exposure", "fingerprint", "ports", "misc", "injection", "ssrf"],
+    "standard": ["headers", "tls", "cookies", "cors", "server", "exposure", "fingerprint", "ports", "netservices", "misc", "email"],
+    "full": ["headers", "tls", "cookies", "cors", "server", "exposure", "fingerprint", "ports", "netservices", "misc", "injection", "ssrf", "email"],
+    # Pentest : tout « full » + modules orientés web applicatif (découverte de contenu, CSRF, traversée, API,
+    # désérialisation, authentification/JWT, IDOR, audit d'empreintes). Le module « aggressive » ne s'exécute
+    # qu'avec l'option --aggressive.
+    "pentest": ["headers", "tls", "cookies", "cors", "server", "exposure", "fingerprint", "ports", "netservices", "misc",
+                "injection", "ssrf", "email", "discovery", "csrf", "traversal", "inclusion", "api", "deserialize",
+                "auth", "access", "hashaudit", "aggressive"],
 }
 MODULES = {"headers": headers, "tls": tls, "cookies": cookies, "cors": cors, "exposure": exposure,
            "fingerprint": fingerprint, "ports": ports, "misc": misc, "injection": injection,
-           "server": server, "ssrf": ssrf}
+           "server": server, "ssrf": ssrf, "csrf": csrf, "traversal": traversal, "api": api,
+           "deserialize": deserialize, "auth": auth, "access": access, "aggressive": aggressive,
+           "inclusion": inclusion, "email": email_security, "discovery": discovery,
+           "netservices": netservices, "hashaudit": hashaudit}
 MODULE_LABELS = {"headers": "En-têtes de sécurité", "tls": "TLS / certificat", "cookies": "Cookies", "cors": "CORS",
                  "exposure": "Fichiers exposés", "fingerprint": "Technologies et CVE", "ports": "Ports",
                  "misc": "Configuration", "injection": "Injections (XSS, SQLi, redirection)",
-                 "server": "Serveur web et version (CVE)", "ssrf": "SSRF"}
+                 "server": "Serveur web et version (CVE)", "ssrf": "SSRF",
+                 "csrf": "CSRF", "traversal": "Traversée de répertoire / LFI",
+                 "api": "API (Swagger, GraphQL, Actuator)", "deserialize": "Désérialisation / secrets",
+                 "auth": "Authentification / session (JWT)", "access": "Contrôle d'accès (IDOR)",
+                 "aggressive": "Injections avancées (agressif)",
+                 "inclusion": "Inclusion de fichier (LFI / RFI)", "email": "E-mail et DNS (SPF, DMARC)",
+                 "discovery": "Découverte de contenu (dictionnaire)",
+                 "netservices": "Services réseau (SSH / Telnet / FTP)",
+                 "hashaudit": "Audit d'empreintes de mots de passe"}
+
+
+def external_label(tool: str) -> str:
+    return f"Outil externe : {tool}"
 
 
 def normalize_target(target: str) -> str:
@@ -41,7 +64,8 @@ def normalize_target(target: str) -> str:
 
 
 def run_scan(target: str, authorization: dict, profile: str = "full", rate: float = 5.0, max_pages: int = 30,
-             tools: list[str] | None = None, options: dict | None = None, log=print, progress=None) -> dict:
+             tools: list[str] | None = None, options: dict | None = None, log=print, progress=None,
+             on_test=None, on_request=None) -> dict:
     if not authorization or not authorization.get("confirmed"):
         raise PermissionError("Le scan exige de confirmer que vous êtes autorisé à tester cette cible.")
     target = normalize_target(target)
@@ -52,6 +76,8 @@ def run_scan(target: str, authorization: dict, profile: str = "full", rate: floa
     client = ScanClient(target, rate=rate, timeout=float(options.get("timeout", 10)),
                         max_requests=int(options.get("max_requests", 1500)),
                         extra_headers=options.get("headers"))
+    client.on_request = on_request
+    emit = on_test or (lambda name, status, found=(): None)  # suivi en direct de chaque test
     ctx = ScanContext(target=target, client=client, options=options, log=log)
     started = dt.datetime.now(dt.timezone.utc)
     t0 = time.monotonic()
@@ -68,6 +94,11 @@ def run_scan(target: str, authorization: dict, profile: str = "full", rate: floa
         log(msg)
         if progress:
             progress(done, steps, msg)
+
+    order = ([external_label("nmap")] if "nmap" in tools else []) + [MODULE_LABELS[m] for m in modules] + \
+            [external_label(t) for t in tools if t != "nmap"]
+    for label in order:
+        emit(label, "waiting")
 
     step(f"Connexion à {target}")
     try:
@@ -89,34 +120,43 @@ def run_scan(target: str, authorization: dict, profile: str = "full", rate: floa
 
     def run_tool(tool):
         step(f"Outil externe : {tool}")
+        label = external_label(tool)
+        emit(label, "running")
         if not avail.get(tool):
             ctx.tool_runs.append({"tool": tool, "status": "non installé"})
             log(f"  {tool} n'est pas installé, ignoré (webscan install-tools)")
+            emit(label, "skipped")
             return
         try:
             res = external.RUNNERS[tool](ctx)
             findings.extend(res)
+            emit(label, "done", res)
             ctx.tool_runs.append({"tool": tool, "status": f"{len(res)} résultat(s)"})
             log(f"  {len(res)} résultat(s)")
         except Exception as exc:
             ctx.tool_runs.append({"tool": tool, "status": f"erreur : {exc}"})
             errors.append(f"{tool} : {exc}")
+            emit(label, "error")
 
     if "nmap" in tools:  # en premier : ses versions de services alimentent le module « serveur »
         run_tool("nmap")
 
     for name in modules:
         step(f"Module : {MODULE_LABELS[name]}")
+        emit(MODULE_LABELS[name], "running")
         try:
             res = MODULES[name].run(ctx)
             findings.extend(res)
+            emit(MODULE_LABELS[name], "done", res)
             log(f"  {len([f for f in res if f.severity != 'info'])} problème(s)")
         except BudgetExceeded as exc:
             errors.append(f"{name} : {exc}")
             log(f"  {exc}")
+            emit(MODULE_LABELS[name], "error")
             break
         except Exception as exc:
             errors.append(f"{name} : {exc}")
+            emit(MODULE_LABELS[name], "error")
             log(f"  ERREUR dans {name} : {exc}\n{traceback.format_exc(limit=2)}")
 
     for tool in tools:
@@ -131,7 +171,8 @@ def run_scan(target: str, authorization: dict, profile: str = "full", rate: floa
         "tool": "WebScan", "version": __version__, "target": target, "host": ctx.host, "profile": profile,
         "started": started.isoformat(timespec="seconds"),
         "duration_s": round(time.monotonic() - t0, 1), "requests": client.count,
-        "authorization": authorization, "score": value, "grade": grade, "counts": counts,
+        "authorization": authorization, "client": str(options.get("client") or "")[:120],
+        "prepared_by": str(options.get("prepared_by") or "")[:120], "score": value, "grade": grade, "counts": counts,
         "modules": [MODULE_LABELS[m] for m in modules], "tools": ctx.tool_runs,
         "technologies": ctx.technologies, "server": ctx.server_info, "pages": list(ctx.pages)[:100],
         "errors": errors, "findings": [f.to_dict() for f in findings],
