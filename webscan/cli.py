@@ -23,7 +23,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("scan", help="Scanner une cible")
     s.add_argument("target", help="URL ou domaine (ex. https://monsite.fr)")
-    s.add_argument("--profile", choices=list(PROFILES), default="full", help="passive (page d'accueil seule, aucun test actif), quick, standard ou full (défaut : full)")
+    s.add_argument("--profile", choices=list(PROFILES), default="full",
+                   help="passive (page d'accueil seule), quick, standard, full (défaut), "
+                        "ou pentest (+ découverte de contenu, CSRF, LFI, API, JWT, IDOR, audit d'empreintes)")
     s.add_argument("--rate", type=float, default=5.0, help="Requêtes par seconde maximum (défaut : 5)")
     s.add_argument("--max-pages", type=int, default=30, help="Pages explorées au maximum (défaut : 30)")
     s.add_argument("--max-requests", type=int, default=1500, help="Budget total de requêtes (défaut : 1500)")
@@ -32,14 +34,29 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--header", action="append", default=[], help="En-tête supplémentaire, ex. 'Cookie: session=...' (répétable)")
     s.add_argument("--offline", action="store_true", help="Ne pas interroger OSV.dev ni la NVD pour les CVE")
     s.add_argument("--nuclei-info", action="store_true", help="Inclure les modèles nuclei de sévérité info (beaucoup plus long)")
+    s.add_argument("--nuclei-tags", default="", help="Limiter nuclei à certaines familles, ex. cve,exposures,misconfig")
+    s.add_argument("--nuclei-severity", default="", help="Sévérités nuclei à inclure, ex. high,critical (défaut : low..critical)")
+    s.add_argument("--nuclei-templates", default="", help="Dossier de modèles nuclei personnalisés à ajouter")
+    s.add_argument("--nuclei-update", action="store_true", help="Mettre à jour les modèles nuclei avant le scan (CVE récentes)")
+    s.add_argument("--aggressive", action="store_true",
+                   help="Active les tests intrusifs non destructifs (SQLi aveugle booléenne/temporelle, injection de commande, sonde IDOR). À n'utiliser que sur vos cibles autorisées.")
+    s.add_argument("--sql-delay", type=int, default=4, help="Délai (s) des tests SQLi temporels en mode agressif (défaut : 4)")
     s.add_argument("--tool-timeout", type=int, default=3600, help="Durée maximale par outil externe en secondes (défaut : 3600)")
     s.add_argument("--ssrf-callback", default="", help="URL de rappel hors bande pour les SSRF aveugles (interactsh, Burp Collaborator…)")
-    s.add_argument("--format", default="html,json", help="Formats : html,json,pdf (défaut : html,json)")
+    s.add_argument("--client", default="", help="Nom du client, affiché en couverture du rapport")
+    s.add_argument("--prepared-by", default="", help="Votre nom ou société, affiché en couverture du rapport")
+    s.add_argument("--rfi-url", default="", help="URL d'un fichier témoin que vous hébergez, pour tester l'inclusion distante (profil pentest)")
+    s.add_argument("--format", default="html,json", help="Formats : html,json,csv,pdf (défaut : html,json)")
     s.add_argument("-o", "--output", default="reports", help="Dossier des rapports (défaut : ./reports)")
     s.add_argument("--open", action="store_true", help="Ouvrir le rapport HTML à la fin")
     s.add_argument("--i-am-authorized", action="store_true",
                    help="Confirme que vous êtes autorisé à scanner la cible (sinon une confirmation interactive est demandée)")
     s.add_argument("--authorized-by", default="", help="Nom de la personne qui atteste l'autorisation (apparaît dans le rapport)")
+
+    c = sub.add_parser("compare", help="Contre-vérification : comparer deux rapports JSON (avant / après)")
+    c.add_argument("old", help="Rapport JSON avant correction")
+    c.add_argument("new", help="Rapport JSON après correction")
+    c.add_argument("-o", "--output", default="reports")
 
     g = sub.add_parser("gui", help="Lancer l'interface graphique (dans le navigateur)")
     g.add_argument("--port", type=int, default=8765)
@@ -84,7 +101,11 @@ def cmd_scan(args) -> int:
     result = run_scan(args.target, auth, profile=args.profile, rate=args.rate, max_pages=args.max_pages, tools=tools,
                       options={"offline": args.offline, "max_requests": args.max_requests, "headers": headers,
                                "ssrf_callback": args.ssrf_callback, "nuclei_info": args.nuclei_info,
-                               "tool_timeout": args.tool_timeout})
+                               "tool_timeout": args.tool_timeout, "aggressive": args.aggressive,
+                               "sql_delay": args.sql_delay, "nuclei_tags": args.nuclei_tags,
+                               "nuclei_severity": args.nuclei_severity, "nuclei_templates": args.nuclei_templates,
+                               "nuclei_update": args.nuclei_update, "rfi_url": args.rfi_url,
+                               "client": args.client, "prepared_by": args.prepared_by})
     files = write_reports(result, args.output, formats=[f.strip() for f in args.format.split(",")])
     c = result["counts"]
     print(f"\nNote : {result['grade']} ({result['score']}/100)  critiques {c['critical']} · élevées {c['high']} · "
@@ -100,6 +121,17 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "scan":
         return cmd_scan(args)
+    if args.cmd == "compare":
+        from .compare import write_comparison
+        try:
+            diff, path = write_comparison(args.old, args.new, args.output)
+        except (ValueError, OSError, KeyError) as exc:
+            raise SystemExit(f"Comparaison impossible : {exc}")
+        print(f"Disparus : {len(diff['fixed'])} · toujours présents : {len(diff['remaining'])} · nouveaux : {len(diff['added'])}")
+        for w in diff["warnings"]:
+            print(f"Attention : {w}")
+        print(f"     html : {path}")
+        return 0
     if args.cmd == "gui":
         from .gui import serve
         serve(port=args.port, open_browser=not args.no_browser)

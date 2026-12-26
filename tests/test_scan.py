@@ -38,7 +38,7 @@ def https_target(tmp_path_factory):
                                                 serialization.NoEncryption()))
     port = _free_port()
     srv = lab_app.start(port, str(d / "c.pem"), str(d / "k.pem"))
-    yield f"https://localhost:{port}/"
+    yield f"https://127.0.0.1:{port}/"  # pas « localhost » : sous Windows il peut passer par IPv6 (::1)
     srv.shutdown()
 
 
@@ -62,3 +62,32 @@ def test_full_scan_finds_lab_vulnerabilities(https_target, tmp_path):
     assert "hunter2" not in env["evidence"]  # les secrets sont masqués
     files = write_reports(result, tmp_path)
     assert Path(files["html"]).read_text(encoding="utf-8").count("Injection SQL") >= 1
+
+
+def test_pentest_scan_finds_new_vulnerabilities(https_target):
+    result = run_scan(https_target, AUTH, profile="pentest", rate=100, options={"offline": True}, log=lambda m: None)
+    ids = {f["id"] for f in result["findings"]}
+    for expected in ("CSRF-NOTOKEN", "TRAV-LFI", "API-SWAGGER", "API-GRAPHQL-INTROSPECT", "API-ACTUATOR",
+                     "DESER-VIEWSTATE", "DESER-JAVA", "DESER-PHP", "SECRET-EXPOSED", "INJ-DOMXSS",
+                     "AUTH-JWT-NONE", "ACCESS-IDOR"):
+        assert expected in ids, expected
+    # Convention du projet : chaque résultat dit OÙ, COMMENT un attaquant exploite, et des conseils.
+    for fid in ("CSRF-NOTOKEN", "TRAV-LFI", "API-ACTUATOR", "DESER-JAVA", "SECRET-EXPOSED", "INJ-DOMXSS"):
+        f = next(x for x in result["findings"] if x["id"] == fid)
+        assert f["location"] and f["attack"] and f["tips"], fid
+    # Le secret doit être masqué dans les preuves.
+    secret = next(f for f in result["findings"] if f["id"] == "SECRET-EXPOSED")
+    assert "AKIAIOSFODNN7EXAMPLE" not in secret["evidence"]
+    trav = next(f for f in result["findings"] if f["id"] == "TRAV-LFI")
+    assert trav["severity"] == "critical"
+
+
+def test_aggressive_scan_finds_blind_injections(https_target):
+    result = run_scan(https_target, AUTH, profile="pentest", rate=200,
+                      options={"offline": True, "aggressive": True, "sql_delay": 2}, log=lambda m: None)
+    ids = {f["id"] for f in result["findings"]}
+    for expected in ("AGG-SQLI-BOOL", "AGG-CMDI", "ACCESS-IDOR-OBJ"):
+        assert expected in ids, expected
+    for fid in ("AGG-SQLI-BOOL", "AGG-CMDI"):
+        f = next(x for x in result["findings"] if x["id"] == fid)
+        assert f["severity"] == "critical" and f["attack"] and f["tips"], fid

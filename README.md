@@ -1,128 +1,213 @@
 # WebScan
 
-Scanner de sécurité web **non destructif**, avec interface graphique et rapports HTML / JSON / PDF.
-Il analyse un site que vous possédez (ou que vous êtes autorisé à tester), classe les problèmes par sévérité et, pour chacun, indique :
-- **📍 Où** se trouve exactement le problème (URL, paramètre, cookie, en-tête, port, composant et version) ;
-- **comment un attaquant peut en profiter** (scénario concret) ;
-- la **correction recommandée** et des **astuces** prêtes à copier (nginx, Apache, PHP, Python, Express…).
+**A non-destructive web security scanner with a pentester-oriented mode — for sites you own or are explicitly authorized to test.**
 
-> ⚠️ **Usage autorisé uniquement.** Scanner un système sans l'accord de son propriétaire est illégal dans la plupart des pays (en France : art. 323-1 et suivants du Code pénal). L'outil exige une attestation d'autorisation avant chaque scan et l'inscrit dans le rapport. Voir [RESPONSIBLE_USE.md](RESPONSIBLE_USE.md).
+WebScan crawls a target, runs a battery of safe security checks, and produces a clear **HTML / JSON / PDF** report. Every finding tells you three things: **where** the problem is, **how** an attacker would exploit it, and **concrete tips** to fix it. It can also drive `nuclei`, `nmap`, `testssl.sh` and `OWASP ZAP` and merge their results into the same report.
 
-*English: WebScan is a non-destructive web security scanner with a local GUI and HTML/JSON/PDF reports. Only scan systems you own or are explicitly authorized to test.*
+> 🇫🇷 Une version française de ce README est disponible dans [README.fr.md](README.fr.md).
 
-## Ce qui est vérifié
+> ⚠️ **Responsible use only.** Scanning a system without authorization is illegal in most countries. WebScan requires you to attest that you own the target or have written permission before any scan runs. See [RESPONSIBLE_USE.md](RESPONSIBLE_USE.md).
 
-| Module | Vérifications |
+---
+
+## Screenshots
+
+| Graphical interface | Authorization attestation |
 |---|---|
-| En-têtes de sécurité | HSTS, CSP (absente ou permissive), anti-clickjacking, nosniff, Referrer-Policy, Permissions-Policy, divulgation de versions (Server, X-Powered-By…) |
-| TLS / certificat | Redirection HTTP→HTTPS, validité de la chaîne et du nom, expiration, taille de clé, signature SHA-1/MD5, SSLv3 / TLS 1.0 / 1.1 acceptés, TLS 1.3, suites faibles |
-| Cookies | Attributs Secure, HttpOnly, SameSite (sévérité plus élevée pour les cookies de session) |
-| CORS | Origine arbitraire ou `null` reflétée, avec ou sans credentials, joker `*` |
-| Fichiers exposés | ~40 chemins sensibles (`.git`, `.env`, dumps SQL, sauvegardes, phpinfo, Actuator, clés…) avec signature de contenu pour éviter les faux positifs, listing de répertoires, pages d'admin, `security.txt`, `robots.txt` (les secrets trouvés sont masqués dans le rapport) |
-| Serveur web et version | Identification du serveur (nginx, Apache, IIS, Tomcat, LiteSpeed…), de PHP et d'OpenSSL avec leur version via les en-têtes, les pages d'erreur 404/400 et nmap. Pour chaque version : CVE connues, **composant touché** (ex. mod_proxy, module HTTP/2), **version qui corrige**, version minimale sûre, fin de support et **commandes de mise à jour** par système. Base locale + API NVD du NIST en ligne. Avertit quand une distribution (Ubuntu, Debian…) a pu rétroporter les correctifs |
-| SSRF | Paramètres pouvant contenir une URL testés avec des cibles internes inoffensives (métadonnées cloud AWS/Azure/GCP, `file://`, boucle locale) ; URL de rappel hors bande facultative pour les SSRF aveugles |
-| Technologies et CVE | Détection (serveur, PHP, WordPress, jQuery, Bootstrap, AngularJS, lodash…) puis correspondance avec la base **OSV.dev** et une table locale de versions vulnérables / en fin de vie |
-| Ports | Connexion TCP sur 37 ports courants (bases de données, Redis, RDP, SMB, Docker API…) |
-| Configuration | Méthodes HTTP dangereuses, TRACE, pages d'erreur verbeuses / mode debug, contenu mixte, formulaires de mot de passe non sécurisés, scripts tiers |
-| Injections (indicateurs) | XSS réfléchi, erreurs SQL, redirection ouverte, uniquement en GET avec des valeurs inoffensives |
+| ![WebScan interface](docs/images/01-interface.png) | ![Authorization attestation](docs/images/02-authorization.png) |
 
-### Outils externes
-WebScan pilote ces outils et fusionne leurs résultats dans le même rapport. Pour les installer :
-```bash
-webscan install-tools            # tous
-webscan install-tools nuclei     # un seul
-webscan tools                    # état de chaque outil
-```
-Ou bouton « Installer les outils manquants » dans l'interface graphique.
+| Scan in progress | Report — summary |
+|---|---|
+| ![Scan running](docs/images/03-scan-running.png) | ![Report summary](docs/images/04-report-summary.png) |
 
-| Outil | Installation automatique | Windows |
-|---|---|---|
-| nuclei | binaire officiel depuis GitHub dans `~/.webscan/bin` + modèles | ✅ |
-| nmap | winget / brew / apt / dnf / pacman | ✅ via winget (accepter la fenêtre Windows et Npcap) |
-| testssl.sh | code officiel dans `~/.webscan/testssl` | nécessite [Git for Windows](https://git-scm.com/download/win) (Git Bash) ou Docker Desktop |
-| OWASP ZAP | image Docker officielle | nécessite [Docker Desktop](https://www.docker.com/products/docker-desktop/) démarré |
+**Report — detailed finding (where / how it's exploited / how to fix):**
 
-- [nuclei](https://github.com/projectdiscovery/nuclei) : milliers de modèles de vulnérabilités (tags `dos`, `intrusive`, `fuzz`, `bruteforce` exclus)
-- [nmap](https://nmap.org) : services et versions (`-sV`, top 200 ports)
-- [testssl.sh](https://testssl.sh) : audit TLS approfondi
-- [OWASP ZAP](https://www.zaproxy.org) baseline via Docker : scan passif
+![Report detail](docs/images/05-report-detail.png)
+
+*(Screenshots taken on an authorized scan of the author's own site.)*
+
+---
+
+## How it works
+
+1. **You confirm authorization** (CLI flag or a checkbox + re-typing the hostname in the GUI). Nothing runs otherwise.
+2. **Crawl** — WebScan fetches the home page and lightly crawls the same host (GET only, destructive-looking links like `logout`/`delete` are skipped), collecting pages, URL parameters and forms.
+3. **Checks run** — each module inspects the collected data and/or sends safe probes. Rate limiting keeps the load low and backs off automatically on `429`/`503`.
+4. **External tools** (optional) — if installed, `nmap`, `nuclei` and `testssl.sh` run and their findings are merged.
+5. **Enrichment & report** — every finding is annotated with *location / attack scenario / remediation tips* and written to a scored HTML/JSON/PDF report (grade A–F).
+
+---
+
+## What is checked
+
+| Module | Checks |
+|---|---|
+| Security headers | HSTS, CSP (missing or permissive), anti-clickjacking, nosniff, Referrer-Policy, Permissions-Policy, version disclosure (`Server`, `X-Powered-By`…) |
+| TLS / certificate | HTTP→HTTPS redirect, chain & hostname validity, expiry, key size, SHA-1/MD5 signatures, SSLv3 / TLS 1.0 / 1.1 accepted, TLS 1.3, weak ciphers |
+| Cookies | `Secure`, `HttpOnly`, `SameSite` attributes (higher severity for session cookies) |
+| CORS | Arbitrary or `null` origin reflected, with/without credentials, `*` wildcard |
+| Exposed files | ~40 sensitive paths (`.git`, `.env`, SQL dumps, backups, phpinfo, keys…) with content signatures to avoid false positives, directory listing, admin pages, `security.txt`, `robots.txt` (secrets found are masked in the report) |
+| Web server & version | Identifies server (nginx, Apache, IIS, Tomcat…), PHP and OpenSSL with versions; for each version: known CVEs, **affected component**, **fixed version**, EOL status and **update commands** per OS. Local DB + NIST NVD API. Warns about distro backports |
+| Technologies & CVE | Detects frameworks/libraries (WordPress, jQuery, Bootstrap, AngularJS, lodash…) and matches against **OSV.dev** and a local vulnerable-version table |
+| Ports | TCP connect on common ports (databases, Redis, RDP, SMB, Docker API…) |
+| Configuration | Dangerous HTTP methods, TRACE, verbose error pages / debug mode, mixed content, insecure password forms, third-party scripts |
+| Injections (indicators) | Reflected XSS, SQL errors, open redirect, and **DOM XSS** (static JS analysis: source `location`/`referrer`/`cookie` → sink `innerHTML`/`document.write`/`eval`) — GET only, harmless values |
+| **CSRF** | POST forms that change state with no anti-CSRF token, session cookies without `SameSite` (analysis only, no form is submitted) |
+| **Directory traversal / LFI** | Path-like parameters probed **read-only** (`/etc/passwd`, `win.ini`) with content signatures and baseline comparison |
+| **API** | Exposed Swagger/OpenAPI docs, **GraphQL introspection** enabled, **Spring Boot Actuator** endpoints (`env`, `heapdump`, `mappings`…) |
+| **Deserialization / secrets** | Serialized-object markers (Java `rO0AB`, PHP `O:…`, .NET `__VIEWSTATE`) and **exposed secrets** in HTML/JS (AWS/Google/Stripe/GitHub keys, JWTs, private keys — masked in the report) |
+| **Auth / session** | **JWT** inspection (`alg=none`, missing expiry, client-side storage), login-form detection with hardening advice (MFA, rate limiting, account enumeration) |
+| **Access control (IDOR)** | Sequential numeric identifiers in URLs flagged for manual review; optional neighbor-object probe in aggressive mode |
+| **Advanced injections** *(aggressive)* | Blind SQLi (**boolean** and **time-based**) and **command injection** — non-destructive but intrusive, **off by default** (see `--aggressive`) |
+| **Content discovery** | Built-in dictionary scan (gobuster-style) for admin panels, backups, config files and other hidden paths, with soft-404 filtering — GET only, no credential brute-force |
+| **Network services** | **SSH** (banner, obsolete SSH-1, old OpenSSH, weak KEX/cipher algorithms when `paramiko` is installed), **Telnet** (cleartext service exposed), **FTP** (banner, **anonymous login** allowed) |
+| **Password-hash audit** | Built-in **offline** weak-hash check (hashcat-style): collects exposed password hashes (`.htpasswd`, HTML/JS, backups), identifies the type and tests them against a short built-in common-password list — offline and bounded, **authorized use only** |
+
+### Scan profiles
+
+Choose depth with `--profile`:
+
+- `passive` — home page only, no active tests (for a third-party site, responsible disclosure).
+- `quick` — headers, TLS, cookies, CORS.
+- `standard` — + exposed files, tech/CVE, ports, configuration.
+- `full` *(default)* — + injection indicators, SSRF.
+- **`pentest`** — everything in `full` + content discovery, CSRF, LFI, API/GraphQL, deserialization, JWT/auth, IDOR, password-hash audit.
+
+Intrusive tests (blind SQLi, command injection, IDOR neighbor probe) only run with **`--aggressive`** (or the matching checkbox in the GUI), and only on the `pentest` profile. WebScan never writes, deletes, brute-forces credentials, or performs DoS.
+
+---
 
 ## Installation
 
-Python 3.10 ou plus récent.
-
 ```bash
-git clone <url-du-depot> webscan && cd webscan
-python -m venv .venv
-source .venv/bin/activate        # Windows : .venv\Scripts\activate
-pip install .                    # ou : pip install ".[pdf]" pour l'export PDF
+git clone https://github.com/NVSROUNITED/webscan
+cd webscan
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install .
 ```
 
-## Interface graphique
+Requires Python 3.10+.
+
+---
+
+## Graphical interface
 
 ```bash
 webscan gui
 ```
-Le navigateur s'ouvre sur `http://127.0.0.1:8765`. Saisissez le site, choisissez la profondeur, cochez l'attestation, retapez le nom d'hôte et lancez. Le journal défile en direct et le rapport s'affiche à la fin, avec téléchargement HTML / JSON / PDF et historique des rapports.
 
-L'interface n'écoute que sur `127.0.0.1` et est protégée contre les requêtes forgées par d'autres sites (jeton aléatoire + vérification de l'en-tête Host).
+Opens a local app on `http://127.0.0.1:8765` (bound to localhost only). Pick a target, choose a profile, tick the authorization attestation, and launch. You can watch progress live and download the report.
 
-## Ligne de commande
+---
+
+## Command line
 
 ```bash
-webscan scan https://monsite.fr                       # demande de confirmation interactive
-webscan scan https://monsite.fr --i-am-authorized --authorized-by "Nom Prénom" --open
-webscan scan monsite.fr --profile quick --format html,json,pdf -o rapports/
-webscan scan https://monsite.fr --tools nuclei,zap --rate 3
-webscan scan https://monsite.fr --header "Cookie: session=..."   # zone authentifiée
-webscan tools                                         # outils externes détectés
+# Simple scan (full profile)
+webscan scan https://mysite.com --i-am-authorized
+
+# Pentester profile with the aggressive tests, PDF report
+webscan scan https://mysite.com --profile pentest --aggressive --format html,json,pdf -o reports/ --i-am-authorized
+
+# With external tools and a custom rate
+webscan scan https://mysite.com --tools nuclei,nmap --rate 3 --i-am-authorized
+
+# Authenticated scan (pass a session cookie)
+webscan scan https://mysite.com --profile pentest --header "Cookie: session=..." --i-am-authorized
 ```
 
-| Option | Défaut | Rôle |
+| Option | Default | Purpose |
 |---|---|---|
-| `--profile` | `full` | `quick` (en-têtes, TLS, cookies, CORS), `standard` (+ fichiers, CVE, ports, config), `full` (+ injections) |
-| `--rate` | `5` | Requêtes par seconde maximum |
-| `--max-pages` | `30` | Pages explorées au maximum |
-| `--max-requests` | `1500` | Budget total de requêtes |
-| `--tools` | `auto` | `auto`, `none`, ou liste (`nuclei,nmap,testssl,zap`) |
-| `--offline` | non | Ne pas interroger OSV.dev ni la NVD |
-| `--ssrf-callback` | | URL de rappel (interactsh, webhook.site…) pour détecter les SSRF aveugles |
-| `--nuclei-info` | non | Inclure les modèles nuclei « info » (beaucoup plus long) |
-| `--tool-timeout` | `3600` | Durée maximale par outil externe (s) |
-| `--format` | `html,json` | Ajouter `pdf` si WeasyPrint est installé (sinon : ouvrir le HTML → Imprimer → PDF) |
+| `--profile` | `full` | `passive`, `quick`, `standard`, `full`, `pentest` |
+| `--aggressive` | off | Intrusive, non-destructive tests (blind SQLi, command injection, IDOR probe) — authorized targets only |
+| `--sql-delay` | `4` | Delay (s) for time-based blind SQLi in aggressive mode |
+| `--rate` | `5` | Max requests per second |
+| `--max-pages` | `30` | Max pages crawled |
+| `--max-requests` | `1500` | Total request budget |
+| `--tools` | `auto` | `auto`, `none`, or a list (`nuclei,nmap,testssl,zap`) |
+| `--header` | | Extra header, e.g. `"Cookie: session=..."` (repeatable) |
+| `--offline` | off | Don't query OSV.dev or the NVD |
+| `--ssrf-callback` | | Out-of-band callback URL (interactsh, webhook.site…) for blind SSRF |
+| `--nuclei-info` | off | Include `info`-severity nuclei templates (much longer) |
+| `--nuclei-tags` | | Limit nuclei to families, e.g. `cve,exposures,misconfig` |
+| `--nuclei-severity` | | Severities to include, e.g. `high,critical` |
+| `--nuclei-templates` | | Folder of custom nuclei templates to add |
+| `--nuclei-update` | off | Update nuclei templates before scanning (recent CVEs) |
+| `--format` | `html,json` | Add `pdf` if WeasyPrint is installed |
+| `-o, --output` | `reports` | Report folder |
 
-Code de sortie : `2` si des problèmes critiques ou élevés sont trouvés, `0` sinon (utile en CI).
+Exit code: `2` if critical/high issues are found, `0` otherwise (useful in CI).
 
-## Docker (avec nmap, testssl.sh et nuclei inclus)
+---
+
+## External tools
+
+WebScan drives these and merges their results. Install them with:
+
+```bash
+webscan install-tools          # all
+webscan install-tools nuclei   # one
+webscan tools                  # show status of each
+```
+
+| Tool | Auto-install | Windows |
+|---|---|---|
+| nuclei | official binary into `~/.webscan/bin` + templates | ✅ |
+| nmap | winget / brew / apt / dnf / pacman | ✅ via winget |
+| testssl.sh | official script into `~/.webscan/testssl` | needs Git Bash or Docker |
+| OWASP ZAP | Docker image | needs Docker Desktop |
+
+Intrusive/destructive nuclei templates (`dos`, `intrusive`, `fuzz`, `bruteforce`) are **always excluded**.
+
+---
+
+## Docker
 
 ```bash
 docker build -t webscan .
-docker run --rm -v "$PWD/reports:/reports" webscan scan https://monsite.fr --i-am-authorized
+docker run --rm -v "$PWD/reports:/reports" webscan scan https://mysite.com --i-am-authorized
 ```
 
-Variable d'environnement facultative `NVD_API_KEY` : clé gratuite de la NVD (https://nvd.nist.gov/developers/request-an-api-key) pour des recherches de CVE plus rapides.
+---
 
-Durée indicative : modules intégrés en moins d'une minute ; nuclei de 10 à 60 minutes selon le débit choisi.
+## On "zero-day" vulnerabilities
 
-## Garde-fous
-- Attestation d'autorisation obligatoire (case + nom d'hôte retapé, ou `--i-am-authorized`), consignée dans le rapport.
-- Requêtes limitées à l'hôte cible, débit plafonné, budget maximal, ralentissement automatique sur HTTP 429/503.
-- GET uniquement pour les tests d'injection ; aucun formulaire POST soumis, aucun test temporel, aucune exploitation.
-- L'exploration ne suit pas les liens du type `logout`, `delete`, `remove`, `unsubscribe`.
-- Les secrets découverts (fichiers `.env`, clés) sont masqués dans le rapport.
+No scanner magically discovers an unknown flaw. What WebScan does is maximize coverage of the ground where new issues appear: generic probes (XSS, SQLi, LFI, deserialization) catch *classes* of vulnerability regardless of a specific CVE, and the nuclei integration — kept current with `--nuclei-update` and extensible with your own rules via `--nuclei-templates` — covers freshly published CVEs.
 
-## Limites
-WebScan est un outil de premier niveau. Il ne remplace pas un test d'intrusion : pas de tests en aveugle (SQLi temporelle), pas de logique métier, pas d'authentification automatique. Les résultats « Injections » sont des indicateurs à confirmer manuellement. Pour aller plus loin, activez nuclei et ZAP.
+---
 
-## Développement
+## Limits
+
+WebScan assists a pentest; it does not replace one. It doesn't test business logic and doesn't log in by itself (pass a session cookie with `--header` for an authenticated scan). Injection and IDOR results are **indicators to confirm manually**. For deeper coverage, enable nuclei and ZAP.
+
+---
+
+## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest                      # scan de bout en bout contre une application vulnérable locale (tests/lab_app.py)
-python tests/lab_app.py     # lancer le lab à la main sur http://127.0.0.1:8081
+pytest          # end-to-end tests against a local intentionally-vulnerable lab app + unit tests
 ```
 
-Contributions bienvenues : nouveaux chemins sensibles (`webscan/checks/exposure.py`), règles de versions (`webscan/checks/fingerprint.py`), modules de vérification (`webscan/checks/`).
+Contributions welcome: new sensitive paths (`webscan/checks/exposure.py`), version rules (`webscan/checks/fingerprint.py`), or new check modules (`webscan/checks/`).
 
-## Licence
-MIT, voir [LICENSE](LICENSE).
+## License
+
+MIT — see [LICENSE](LICENSE). Use responsibly: see [RESPONSIBLE_USE.md](RESPONSIBLE_USE.md).
+
+## New in 0.5
+
+- **Content discovery** (gobuster-style, built in): dictionary scan of common paths with soft-404 filtering (`pentest` profile).
+- **SSH / Telnet / FTP checks**: service banners, obsolete SSH-1, old OpenSSH, weak SSH algorithms (optional `paramiko`), exposed Telnet, and anonymous FTP login.
+- **Offline password-hash audit** (hashcat-style, built in): finds exposed hashes, identifies the type and flags any that fall to a short common-password list — fully offline, authorized use only.
+- More professional report wording and GUI labels; version bumped to 0.5.0.
+- Optional extras: `pip install ".[ssh]"` (SSH algorithm audit) and `pip install ".[hash]"` (salted-hash testing: bcrypt, sha*crypt, apr1).
+
+## New in 0.4
+
+- Every finding has an OWASP Top 10:2025 category, attack steps, an illustrative example, impact, a ready-to-adapt fix and a way to verify it.
+- File inclusion test (`pentest` profile): PHP wrappers and `include()` errors; `data://` execution proof with `--aggressive`; remote inclusion with `--rfi-url` pointing to a text file you host containing `<?php echo 'wsc-'.(6*7*1009);?>`.
+- SPF, DMARC and CAA checks.
+- New report design: cover, executive summary, prioritized action plan, CSV export (`--format html,csv`), `--client` and `--prepared-by`.
+- Retest report: `webscan compare before.json after.json`.
+- [Service offer ideas](docs/SERVICES.md) (French).
