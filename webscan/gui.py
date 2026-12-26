@@ -49,7 +49,7 @@ def start_scan():
     auth = {"confirmed": True, "name": (data.get("name") or "").strip()[:100],
             "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "note": "attestation via l'interface graphique"}
     job_id = uuid.uuid4().hex[:12]
-    job = {"id": job_id, "target": target, "status": "running", "log": [], "progress": 0, "files": {}, "result": None}
+    job = {"id": job_id, "target": target, "status": "running", "log": [], "progress": 0, "files": {}, "result": None, "tests": {}}
     JOBS[job_id] = job
 
     def log(msg):
@@ -58,6 +58,13 @@ def start_scan():
     def progress(done, total, msg):
         job["progress"] = int(done * 100 / max(total, 1))
 
+    def on_test(name, status, found=()):
+        job["tests"][name] = {"name": name, "status": status,
+                              "findings": [{"title": f.title, "severity": f.severity} for f in found if f.severity != "info"]}
+
+    def on_request(method, url, code):
+        job["log"].append(f"    {method} {url[:220]}  → {code}")
+
     def worker():
         try:
             rate = min(max(float(data.get("rate", 5)), 0.5), 20)
@@ -65,9 +72,12 @@ def start_scan():
                               max_pages=min(int(data.get("max_pages", 30)), 200),
                               tools=[t for t in data.get("tools", []) if t in external.TOOLS],
                               options={"offline": bool(data.get("offline")),
-                                       "ssrf_callback": (data.get("ssrf_callback") or "").strip()[:300]},
-                              log=log, progress=progress)
-            job["files"] = write_reports(result, REPORT_DIR, formats=("html", "json", "pdf") if data.get("pdf") else ("html", "json"))
+                                       "ssrf_callback": (data.get("ssrf_callback") or "").strip()[:300],
+                                       "aggressive": bool(data.get("aggressive")),
+                                       "client": (data.get("client") or "").strip()[:120],
+                                       "prepared_by": (data.get("name") or "").strip()[:120]},
+                              log=log, progress=progress, on_test=on_test, on_request=on_request)
+            job["files"] = write_reports(result, REPORT_DIR, formats=("html", "json", "csv", "pdf") if data.get("pdf") else ("html", "json", "csv"))
             job["result"] = {k: result[k] for k in ("grade", "score", "counts")}
             job["status"] = "done"
             job["progress"] = 100
@@ -106,7 +116,8 @@ def install_tools():
 def job_status(job_id):
     job = JOBS.get(job_id) or abort(404)
     since = int(request.args.get("since", 0))
-    return jsonify(status=job["status"], progress=job["progress"], log=job["log"][since:], next=len(job["log"]),
+    return jsonify(status=job["status"], progress=job["progress"], log=job["log"][since:since + 500], next=min(len(job["log"]), since + 500),
+                   total=len(job["log"]), tests=list(job.get("tests", {}).copy().values()),
                    result=job["result"], files={k: Path(v).name for k, v in job["files"].items() if not k.endswith("_error")},
                    pdf_error=job["files"].get("pdf_error"))
 

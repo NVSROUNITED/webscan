@@ -30,6 +30,15 @@ class Finding:
     attack: str = ""     # comment un attaquant peut en profiter
     tips: list[str] = field(default_factory=list)  # astuces concrètes de correction
 
+    owasp: str = ""      # catégorie OWASP Top 10:2025
+    cwe: str = ""
+    effort: str = ""     # effort de correction estimé
+    impact: str = ""
+    steps: list[str] = field(default_factory=list)  # scénario d'attaque pas à pas
+    example: str = ""    # exemple illustratif d'attaque
+    fix_code: str = ""   # correctif prêt à adapter
+    verify: str = ""     # comment vérifier la correction
+
     def __post_init__(self) -> None:
         if self.severity not in SEVERITIES:
             self.severity = "info"
